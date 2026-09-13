@@ -84,7 +84,7 @@ for name, true_val, m_, s_ in zip(
 
 
 #trying myself
-from scipy.linalg import expm
+from scipy.linalg import expm, cholesky
 
 kappa_phi = 1.5096
 kappa_theta = 1.3673
@@ -102,7 +102,7 @@ print( eigenvalues)
 
 h=1.0
 #trying to Determine Q(h) the integral of exp(-A*s)SigmaSigma'exp(-A'*s) from 0 to h
-def compute_Q(h, A, Sigma, rtol=1e-10, atol=1e-12):
+def compute_Q_OLD(h, A, Sigma, rtol=1e-10, atol=1e-12):
     from scipy.integrate import quad_vec
     from scipy.linalg import expm
 
@@ -120,27 +120,26 @@ print(Q)
 
 #litteratur: https://pages.stat.wisc.edu/~bwu62/771/golub1996.pdf under problem 11.3.4
 #or the orginial paper: https://www.olemartin.no/artikler/vanloan.pdf
-def compute_Q(h, A, Sigma):
-    """
-    Q(h) = int_0^h expm(-A s) @ Sigma @ Sigma.T @ expm(-A s).T ds
-    via Van Loan's block matrix exponential trick.
-    """
-    n = A.shape[0]
+def compute_Q(h, K, Sigma):
+    n = K.shape[0]
     SS = Sigma @ Sigma.T
 
     M = np.zeros((2 * n, 2 * n))
-    M[:n, :n] = A
+    M[:n, :n] = K
     M[:n, n:] = SS
-    M[n:, n:] = -A.T
+    M[n:, n:] = -K.T
     M *= h
 
     E = expm(M)
     M12 = E[:n, n:]
-    M22 = E[n:, n:]      # = expm(-A.T * h)
+    M22 = E[n:, n:]          # = expm(-K.T * h)
 
-    return M22.T @ M12
+    A_d = M22.T               # = expm(-K * h)
+    Q_d = M22.T @ M12
+    #Q_d = 0.5 * (Q_d + Q_d.T)  # symmetrize for numerical safety
+    return A_d, Q_d
 
-Q_van_loan = compute_Q(h, A, Sigma)
+Q_van_loan = compute_Q(h, H, Sigma)
 print("Q(h) via Van Loan's method:")
 print(Q_van_loan)
 
@@ -153,26 +152,81 @@ rho = -0.89996
 sigma_phi = 4.4006*10**-3
 sigma_theta = 3.3302*10**-3
 theta = 2.0781*10**-4
-X_bar= np.array([[theta], [theta]])
+X_bar = np.array([theta, theta])
 K = np.array([[kappa_phi, -kappa_phi], [0, kappa_theta]])  # Example matrix
-Sigma_X = np.array([[sigma_phi,0], [rho*sigma_theta, np.sqrt(1-rho**2)*sigma_theta]])
+Sigma_X = Sigma=  np.array([[sigma_phi,0], [rho*sigma_theta, np.sqrt(1-rho**2)*sigma_theta]])
 dt = 1/252            # e.g. daily sampling
-T = 2000              # number of observations
+T = 20000              # number of observations
 
 
 
 # ----------------------------
 # simmulating the 2D OU process
 # ----------------------------
-def simulate_ou_2D(kappa, theta, sigma, dt, T, x0, rng):
+def simulate_ou_2D(X_bar, K, Sigma_X, dt, T, rng):
+    #dX_t = K (X_bar - X_t) dt + Sigma dW_t
     X = np.zeros((2,T + 1))
-    X[:,0] = X_bar[:,0]
-    Lambda = expm(-K*dt)
-    Q_van_loan = compute_Q(dt, K, Sigma_X)
-    L = cholesky(Q_van_loan, lower=True)
+    X[:,0] = X_bar
+    Lambda, Q_d = compute_Q(dt, K, Sigma_X)
+    L = cholesky(Q_d, lower=True)
+
+    I = np.identity(2)
     for t in range(T):
-        mean = Lambda @ X[:,t] + (np.identity(2) - Lambda) @ X_bar
+        mean = Lambda @ X[:, t] + (I - Lambda) @ X_bar
         X[:, t + 1] = mean + L @ rng.standard_normal(2)
+
     return X
 
+X = simulate_ou_2D(X_bar, K, Sigma_X, dt, T, rng)
 
+plt.plot(X[0,:], label='phi')
+plt.plot(X[1,:], label='theta')
+plt.legend()
+
+## log likelihood function for 2D OU process
+def unpack_params(params):
+    kappa_phi, kappa_theta, rho, sigma_phi, sigma_theta, theta = params
+
+    K = np.array([[kappa_phi, -kappa_phi],
+                  [0.0,        kappa_theta]])
+
+    X_bar = np.array([theta, theta])
+
+    Sigma = np.array([[sigma_phi, 0.0],
+                       [rho * sigma_theta, np.sqrt(1 - rho**2) * sigma_theta]])
+
+    return K, X_bar, Sigma
+
+def neg_log_likelihood_2D(params, X, dt):
+    K, X_bar, Sigma = unpack_params(params)
+    Lambda, Q_d = compute_Q(dt, K, Sigma)
+
+    T = X.shape[1] - 1
+    ll = 0.0
+    I = np.identity(2)
+
+    for t in range(T):
+        mean = Lambda @ X[:, t] + (I - Lambda) @ X_bar
+        resid = X[:, t + 1] - mean
+        ll += -0.5 * (np.log(np.linalg.det(Q_d)) + resid.T @ np.linalg.inv(Q_d) @ resid)
+
+    return -ll
+
+kappa_phi = 1.5096
+kappa_theta = 1.3673
+rho = -0.89996
+sigma_phi = 4.4006*10**-3
+sigma_theta = 3.3302*10**-3
+theta = 2.0781*10**-4
+
+init_params = np.array([1.2096, 1.0673, -0.89996, 4.4006*10**-3, 3.3302*10**-3, 2.0781*10**-4])
+from scipy.optimize import minimize
+res = minimize(neg_log_likelihood_2D, init_params, args=(X, dt),
+               method="Nelder-Mead",
+               options={"maxiter": 20000, "xatol": 1e-10, "fatol": 1e-10})
+
+kappa_phi_hat, kappa_theta_hat, rho_hat, sigma_phi_hat, sigma_theta_hat, theta_hat = res.x
+
+print("True: ", kappa_phi, kappa_theta, rho, sigma_phi, sigma_theta, theta)
+print("Hat:  ", kappa_phi_hat, kappa_theta_hat, rho_hat, sigma_phi_hat, sigma_theta_hat, theta_hat)
+print("converged:", res.success)
