@@ -19,6 +19,10 @@ u1 = 1
 u2 = 1
 
 # ------- UNDER P-MEASURE ------
+#y_i=d_i + Z_i * alpha_i + Sigma_i * Varepsilon_i
+# d_i= [A(t_i,Tau_1),...,A(t_i,Tau_n)]^T
+# Z_i = [Z(t_i,Tau_1),...,Z(t_i,Tau_n), 1,...1 ]
+#see notes for more details
 
 # ----- finding psi and phi for the affine transform E_t[exp(u.TX_{t+tau})] = exp(Psi(tau,u) + Phi.T(tau,u) X_t) -----
 
@@ -44,6 +48,8 @@ t = np.datetime64("2024-01-01")
 T = np.datetime64("2024-08-01")
 div = 365 #ACT365
 
+
+#NOT USED JUST TO CHECK THE FUNCTIONS FROM PROP 1
 def G_F(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta):
     t_J = t_J[(t <= t_J) & (t_J < T )]
     if t_J.size == 0:
@@ -89,3 +95,4 @@ def computeYieldLoadings(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_
     A = - 1/tau*(G[0]+Phi0)
     Z = - 1/tau*Psi0.T
     return A,Z
+
