@@ -33,6 +33,8 @@ from Measurement_eq import computeYieldLoadings
 # setting start values
 param= np.array([0.4083, -5.4323, 0.3059, 0.0002,  -5.7018, -6.1787,  10.8253, -7.5671, 0, 0])
 T = matZC_Estr_cali #get from Calibration file
+t = t_y #get from calibration file
+t_J = t_J #get from calibration file
 
 def StateSpaceModel_3f(param, t, T, t_J):
     N_obs =  T.shape[0] #number of observations
@@ -68,11 +70,13 @@ def StateSpaceModel_3f(param, t, T, t_J):
         lambda_xi = param[8]  # market price of risk of xi
         lambda_theta = param[9]  # market price of risk of theta
 
-    div = 360
+    ACT360 = 360
 
-    for i in range(N_obs+1):
+    for i in range(N_obs):
         for j in range(N_mat):
-            A, Z = computeYieldLoadings(t[i], T[i,j], t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta_bar, theta_bar)
+            A, z = computeYieldLoadings(t[i], T.iloc[i,j], t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta_bar, theta_bar)
+            Z[j,:,i] = np.append(z, 1)
+            d[j,i] = A
 
 
 

@@ -23,7 +23,7 @@ N_mat= ESTRZY.shape[1]  #number of maturities
 
 #configure maturities each row contains the maturities for each ESTRZY observation
 t = raw_OISZC['Date']
-matZC = pd.DataFrame(index=t.index, columns=range(N_mat))
+matZC = pd.DataFrame( np.nan, index=t.index, columns=range(N_mat), dtype='datetime64[ns]')
 matZC[0] = t + pd.Timedelta(days=1) #1 day
 matZC[1] = t + pd.Timedelta(days=2) #2 days
 matZC[2] = t + pd.Timedelta(days=7) #1 week
@@ -58,7 +58,7 @@ mat_cali_end = N_mat
 
 #all maturities used to calibrate the model
 mat_Estr_cali = tenor_years.iloc[t0:t_end, mat_cali_start:mat_cali_end]
-matZC_Estr_cali = matZC.iloc[t0:t_end, mat_cali_start:mat_cali_end].to_numpy()
+matZC_Estr_cali = matZC.iloc[t0:t_end, mat_cali_start:mat_cali_end]
 yEster_cali = np.log(1 + ESTRZY.iloc[t0:t_end, mat_cali_start:mat_cali_end])
 
 
