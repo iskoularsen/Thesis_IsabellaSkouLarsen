@@ -47,17 +47,18 @@ def affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar
 #t_J = np.array(["2024-02-01", "2024-04-01", "2024-06-15", "2024-09-01"], dtype='datetime64[D]')
 #t = np.datetime64("2024-01-01")
 #T = np.datetime64("2024-08-01")
-div = 360 #ACT365
+ACT360 = 360 #ACT360
 
 
 #NOT USED JUST TO CHECK THE FUNCTIONS FROM PROP 1
 def G_F(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2):
+    ACT360 = 360 #could be included as an input
     t_J = t_J[(t <= t_J) & (t_J < T )]
     if t_J.size == 0:
         return 0, np.array([0, 0])
     else:
-        T_tJ = (T-t_J).astype(int)/div
-        diff_tJ = np.diff(t_J).astype(int)/div
+        T_tJ = (T-t_J).astype(int)/ACT360
+        diff_tJ = np.diff(t_J).astype(int)/ACT360
         number_jumps = len(t_J)
         G = np.zeros(number_jumps)
         F = np.zeros((2, number_jumps))
@@ -77,8 +78,8 @@ def computeYieldLoadings(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_
     if t_J.size == 0:
         return 0, np.array([0, 0])
     else:
-        T_tJ = (T - t_J).astype(int) / div
-        diff_tJ = np.diff(t_J).astype(int) / div
+        T_tJ = ((T - t_J).dt.days / ACT360).to_numpy()
+        diff_tJ = np.diff(t_J) / np.timedelta64(1, 'D') / ACT360
         number_jumps = len(t_J)
         G = np.zeros(number_jumps)
         F = np.zeros((2, number_jumps))
@@ -90,8 +91,8 @@ def computeYieldLoadings(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_
                                            F[0, i + 1], F[1, i + 1])
             G[i] = 0.5 * omega ** 2 * (T_tJ[i] ** 2) + G[i + 1] + Phi
             F[:, i] = -T_tJ[i] * a + F[:, i + 1] + Psi
-    tau = (T - t).astype(int) / div
-    Psi0, Phi0 = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2, (t_J[0]-t).astype(int) / div,
+    tau = (T - t).days / ACT360
+    Psi0, Phi0 = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2, (t_J[0]-t).days / ACT360,
                                    F[0, 1], F[1, 1])
     A = - 1/tau*(G[0]+Phi0)
     Z = - 1/tau*Psi0.T
