@@ -74,6 +74,7 @@ def G_F(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, 
 #G, F = G_F(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta,theta )
 
 def computeYieldLoadings(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2):  #returns A(t, T) and Z(t, T) from paper
+    ACT360 = 360  # could be included as an input
     t_J = t_J[(t <= t_J) & (t_J < T)]
     if t_J.size == 0:
         return 0, np.array([0, 0])
@@ -93,7 +94,7 @@ def computeYieldLoadings(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_
             F[:, i] = -T_tJ[i] * a + F[:, i + 1] + Psi
     tau = (T - t).days / ACT360
     Psi0, Phi0 = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2, (t_J[0]-t).days / ACT360,
-                                   F[0, 1], F[1, 1])
+                                   F[0, 0], F[1, 0])
     A = - 1/tau*(G[0]+Phi0)
     Z = - 1/tau*Psi0.T
     return A,Z
