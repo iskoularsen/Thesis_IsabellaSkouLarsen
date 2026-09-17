@@ -4,21 +4,22 @@ from scipy.linalg import expm
 from Helper_function import Van_loan, unpack_params
 
 #----- Estimated parameters -----
-kappa_xi= 1.5096
-kappa_theta = 1.3673
-rho = -0.89996
-sigma_xi = 4.4006*10**-3
-sigma_theta = 3.3302*10**-3
-theta = 2.0781*10**-4
-omega = 2.0674*10**-3
-a = np.array([1, 0]) #fixed
+#kappa_xi= 1.5096
+#kappa_theta = 1.3673
+#rho = -0.89996
+#sigma_xi = 4.4006*10**-3
+#sigma_theta = 3.3302*10**-3
+#theta = 2.0781*10**-4
+#omega = 2.0674*10**-3
+#a = np.array([1, 0]) #fixed
+#X_bar_1 = X_bar_2 = theta #under Q
 
 #-----arbitrary values for tau and u1,u2-----
-tau = 0.5
-u1 = 1
-u2 = 1
+#tau = 0.5
+#u1 = 1
+#u2 = 1
 
-# ------- UNDER P-MEASURE ------
+# ------- UNDER Q ------
 #y_i=d_i + Z_i * alpha_i + Sigma_i * Varepsilon_i
 # d_i= [A(t_i,Tau_1),...,A(t_i,Tau_n)]^T
 # Z_i = [Z(t_i,Tau_1),...,Z(t_i,Tau_n), 1,...1 ]
@@ -27,15 +28,15 @@ u2 = 1
 # ----- finding psi and phi for the affine transform E_t[exp(u.TX_{t+tau})] = exp(Psi(tau,u) + Phi.T(tau,u) X_t) -----
 
 #tau is this case is time to maturity
-def affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta, tau, u1,u2):
-    K, X_bar, Sigma = unpack_params((kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta)) #X_bar is under P here
+def affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2, tau, u1,u2):
+    K, X_bar, Sigma = unpack_params((kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2)) #X_bar is under P here
     u = np.array([u1, u2])
     A_d, V = Van_loan(tau, K, Sigma) # A_d=expm(-K*tau), V=integral from 0 to tau of expm(-K*s)@Sigma@Sigma.T@expm(-K.T*s) ds
     Psi = A_d.T@u
     Phi = u.T@( np.identity(2) - A_d)@X_bar + 0.5*u.T@V@u
     return Psi, Phi
 
-Psi , Phi = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta, tau, u1,u2)
+#Psi , Phi = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2, tau, u1,u2)
 
 # ----- Using backwards recursion to determine F and G from proposition 1 Angelini et al (2025) -------
 #T_J is the jumping time points corresponding to ECB meeting date variable
@@ -43,14 +44,14 @@ Psi , Phi = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_thet
 #T (tau in the paper) is the maturity time of the ZC contract Date variabel
 
 #----example dates ---
-t_J = np.array(["2024-02-01", "2024-04-01", "2024-06-15", "2024-09-01"], dtype='datetime64[D]')
-t = np.datetime64("2024-01-01")
-T = np.datetime64("2024-08-01")
-div = 365 #ACT365
+#t_J = np.array(["2024-02-01", "2024-04-01", "2024-06-15", "2024-09-01"], dtype='datetime64[D]')
+#t = np.datetime64("2024-01-01")
+#T = np.datetime64("2024-08-01")
+div = 360 #ACT365
 
 
 #NOT USED JUST TO CHECK THE FUNCTIONS FROM PROP 1
-def G_F(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta):
+def G_F(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2):
     t_J = t_J[(t <= t_J) & (t_J < T )]
     if t_J.size == 0:
         return 0, np.array([0, 0])
@@ -64,14 +65,14 @@ def G_F(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, 
         G[-1] = 0.5 * omega**2 * (T_tJ[-1]**2)
         F[:, -1] = -T_tJ[-1]*a
         for i in range(number_jumps-2 , -1, -1): #going backwards from the second last jump to the first jump
-            Psi, Phi = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta, diff_tJ[i], F[0,i+1], F[1,i+1])
+            Psi, Phi = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2, diff_tJ[i], F[0,i+1], F[1,i+1])
             G[i] = 0.5*omega**2*(T_tJ[i]**2) + G[i+1] + Phi
             F[:, i] = -T_tJ[i]*a + F[:, i+1] + Psi
     return G, F
 
-G, F = G_F(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta)
+#G, F = G_F(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta,theta )
 
-def computeYieldLoadings(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta):  #returns A(t, T) and Z(t, T) from paper
+def computeYieldLoadings(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2):  #returns A(t, T) and Z(t, T) from paper
     t_J = t_J[(t <= t_J) & (t_J < T)]
     if t_J.size == 0:
         return 0, np.array([0, 0])
@@ -85,12 +86,12 @@ def computeYieldLoadings(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_
         G[-1] = 0.5 * omega ** 2 * (T_tJ[-1] ** 2)
         F[:, -1] = -T_tJ[-1] * a
         for i in range(number_jumps - 2, -1, -1):  # going backwards from the second last jump to the first jump
-            Psi, Phi = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta, diff_tJ[i],
+            Psi, Phi = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2, diff_tJ[i],
                                            F[0, i + 1], F[1, i + 1])
             G[i] = 0.5 * omega ** 2 * (T_tJ[i] ** 2) + G[i + 1] + Phi
             F[:, i] = -T_tJ[i] * a + F[:, i + 1] + Psi
     tau = (T - t).astype(int) / div
-    Psi0, Phi0 = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta, (t_J[0]-t).astype(int) / div,
+    Psi0, Phi0 = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2, (t_J[0]-t).astype(int) / div,
                                    F[0, 1], F[1, 1])
     A = - 1/tau*(G[0]+Phi0)
     Z = - 1/tau*Psi0.T
