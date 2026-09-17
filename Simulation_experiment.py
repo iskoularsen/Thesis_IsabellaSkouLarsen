@@ -156,7 +156,7 @@ X_bar = np.array([theta, theta])
 K = np.array([[kappa_phi, -kappa_phi], [0, kappa_theta]])  # Example matrix
 Sigma_X = Sigma=  np.array([[sigma_phi,0], [rho*sigma_theta, np.sqrt(1-rho**2)*sigma_theta]])
 dt = 1/252            # e.g. daily sampling
-T = 20000              # number of observations
+T = 2000             # Maturity (in observations?)
 
 
 
@@ -230,3 +230,93 @@ kappa_phi_hat, kappa_theta_hat, rho_hat, sigma_phi_hat, sigma_theta_hat, theta_h
 print("True: ", kappa_phi, kappa_theta, rho, sigma_phi, sigma_theta, theta)
 print("Hat:  ", kappa_phi_hat, kappa_theta_hat, rho_hat, sigma_phi_hat, sigma_theta_hat, theta_hat)
 print("converged:", res.success)
+
+
+# ----------------------------
+# simmulating the jumping process
+# ----------------------------
+
+#True prameters for the jump process
+a = np.array([1, 0]) #fixed
+w = 2.0674 * 10**-3
+r0 = 0.05
+
+#Jump index assume 8 metting per yer
+def Jump_index(T, meetings_per_year=8, Year_in_days=252):
+    step = Year_in_days/meetings_per_year
+    jump_index = np.arange(0, T, step).astype(int)
+    return jump_index
+
+jump_index = Jump_index(T, meetings_per_year=8, Year_in_days=252)
+
+def simulate_jump_process(X, a, w, r0, jump_index, rng):
+    X = X.copy()
+    Tn = X.shape[1] -1
+    r = np.empty(Tn + 1)
+    r[0]=r0
+    for t in range(Tn):
+        r[t + 1] = r[t]
+        if t in jump_index[1:]:  # jump happens AT index t
+            J = a.T @ X[:, t] + w * rng.standard_normal()  # uses X_t, not X_{t+1}
+            r[t + 1] += J
+    return r
+
+J_t = simulate_jump_process(X, a, w, r0, jump_index, rng)
+plt.plot(J_t)
+
+jump_idx_arr = np.array(sorted(jump_index))
+J_obs = J_t[jump_idx_arr + 1] - J_t[jump_idx_arr]     # realized jump sizes
+xi_at_jumps = X[0, jump_idx_arr]                   # xi_t used to build each jump
+
+resid = J_obs[1:] - w * xi_at_jumps[1:]
+w_hat = np.sqrt(np.mean(resid**2))   # MLE (ML uses 1/n, not 1/(n-1))
+
+print("True w:", w)
+print("Hat  w:", w_hat)
+
+#montecarlo study for the jump process
+def run_one_trial(X_bar, K, Sigma_X, dt, T, jump_index, a, w_true, r0, rng):
+    """Simulate one path of (xi,theta) and r, then return the MLE of w,
+    matching the convention that r does not jump at jump_index[0]."""
+    X = simulate_ou_2D(X_bar, K, Sigma_X, dt, T, rng)
+    r = simulate_jump_process(X, a, w_true, r0, jump_index, rng)
+
+    jump_idx_arr = np.array(sorted(jump_index))
+    J_obs = r[jump_idx_arr + 1] - r[jump_idx_arr]
+    xi_at_jumps = X[0, jump_idx_arr]
+
+    # drop the first entry (index 0), since no jump occurs there
+    resid = J_obs[1:] - a[0] * xi_at_jumps[1:]
+    w_hat = np.sqrt(np.mean(resid**2))
+    return w_hat
+
+n_mc = 2000
+w_true = 2.0674 * 10**-3
+a = np.array([1.0, 0.0])   # gamma fixed = 1, matching a' = (gamma, 0)
+
+jump_index = Jump_index(T, meetings_per_year=8, Year_in_days=252)
+n_jumps = len(jump_index) - 1   # exclude index 0 — one fewer usable jump
+
+w_hats = np.empty(n_mc)
+master_rng = np.random.default_rng(12345)
+
+for m in range(n_mc):
+    trial_rng = np.random.default_rng(master_rng.integers(1e9))
+    w_hats[m] = run_one_trial(X_bar, K, Sigma_X, dt, T, jump_index,
+                               a, w_true, r0=0.0, rng=trial_rng)
+
+mc_mean = w_hats.mean()
+mc_var  = w_hats.var(ddof=1)
+mc_std  = w_hats.std(ddof=1)
+
+asymptotic_var = w_true**2 / (2 * n_jumps)
+asymptotic_std = np.sqrt(asymptotic_var)
+
+print(f"Number of usable jump dates per path: {n_jumps}")
+print(f"True w:                 {w_true:.8f}")
+print(f"MC mean of w_hat:        {mc_mean:.8f}")
+print(f"MC bias:                 {mc_mean - w_true:.3e}")
+print(f"MC variance of w_hat:    {mc_var:.4e}")
+print(f"Asymptotic variance:     {asymptotic_var:.4e}")
+print(f"MC std of w_hat:         {mc_std:.4e}")
+print(f"Asymptotic std:          {asymptotic_std:.4e}")

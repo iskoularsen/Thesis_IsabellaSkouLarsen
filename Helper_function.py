@@ -27,12 +27,12 @@ def Van_loan(h, K, Sigma):
     return A_d, Q_d
 
 def unpack_params(params):
-    kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta = params
+    kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2 = params
 
     K = np.array([[kappa_xi, -kappa_xi],
                   [0.0,        kappa_theta]])
 
-    X_bar = np.array([theta, theta])
+    X_bar = np.array([X_bar_1, X_bar_2])
 
     Sigma = np.array([[sigma_xi, 0.0],
                        [rho * sigma_theta, np.sqrt(1 - rho**2) * sigma_theta]])

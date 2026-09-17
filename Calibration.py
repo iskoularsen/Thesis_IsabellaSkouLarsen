@@ -58,7 +58,7 @@ mat_cali_end = N_mat
 
 #all maturities used to calibrate the model
 mat_Estr_cali = tenor_years.iloc[t0:t_end, mat_cali_start:mat_cali_end]
-matZC_Estr_cali = matZC.iloc[t0:t_end, mat_cali_start:mat_cali_end]
+matZC_Estr_cali = matZC.iloc[t0:t_end, mat_cali_start:mat_cali_end].to_numpy()
 yEster_cali = np.log(1 + ESTRZY.iloc[t0:t_end, mat_cali_start:mat_cali_end])
 
 

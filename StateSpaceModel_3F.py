@@ -1,6 +1,6 @@
 import numpy as np
 from Helper_function import Van_loan, unpack_params
-from
+from Measurement_eq import computeYieldLoadings
 
 
 ###### USER INPUT #######
@@ -57,7 +57,7 @@ def StateSpaceModel_3f(param, t, T, t_J):
     sigma_theta = np.exp(param[4])
     omega = np.exp(param[5]) #jumping process
     a = np.array([1, 0])  # fixed jumping process
-    rho = 0.9*(1-2^np.exp(param[6])/(1+np.exp(param[6])))
+    rho = 0.9*(1-2*np.exp(param[6])/(1+np.exp(param[6])))
     sigma = np.exp(param[7]) #std measurement error
 
     if len(param) == 8:
@@ -72,6 +72,7 @@ def StateSpaceModel_3f(param, t, T, t_J):
 
     for i in range(N_obs+1):
         for j in range(N_mat):
+            A, Z = computeYieldLoadings(t[i], T[i,j], t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta_bar, theta_bar)
 
 
 
