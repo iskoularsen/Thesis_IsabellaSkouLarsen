@@ -79,7 +79,7 @@ def computeYieldLoadings(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_
     if t_J.size == 0:
         return 0, np.array([0, 0])
     else:
-        T_tJ = ((T - t_J).dt.days / ACT360).to_numpy()
+        T_tJ = (np.datetime64(T) - t_J) / np.timedelta64(1, 'D') / ACT360
         diff_tJ = np.diff(t_J) / np.timedelta64(1, 'D') / ACT360
         number_jumps = len(t_J)
         G = np.zeros(number_jumps)
@@ -93,7 +93,7 @@ def computeYieldLoadings(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_
             G[i] = 0.5 * omega ** 2 * (T_tJ[i] ** 2) + G[i + 1] + Phi
             F[:, i] = -T_tJ[i] * a + F[:, i + 1] + Psi
     tau = (T - t).days / ACT360
-    Psi0, Phi0 = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2, (t_J.iloc[0]-t).days / ACT360,
+    Psi0, Phi0 = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, X_bar_1, X_bar_2, (t_J[0]-t).days / ACT360,
                                    F[0, 0], F[1, 0])
     A = - 1/tau*(G[0]+Phi0)
     Z = - 1/tau*Psi0.T
