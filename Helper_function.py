@@ -38,3 +38,11 @@ def unpack_params(params):
                        [rho * sigma_theta, np.sqrt(1 - rho**2) * sigma_theta]])
 
     return K, X_bar, Sigma
+
+#stationary variance of X
+def stationary_cov_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta):
+    s22 = sigma_theta**2 / (2 * kappa_theta)
+    s12 = (rho * sigma_xi * sigma_theta + kappa_xi * s22) / (kappa_xi + kappa_theta)
+    s11 = s12 + sigma_xi**2 / (2 * kappa_xi)
+    return np.array([[s11, s12],
+                      [s12, s22]])
