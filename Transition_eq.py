@@ -33,7 +33,7 @@ def Xbar_P_cal(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, lambda_xi, lam
     return X_bar_P1, X_bar_P2
 
 def mu_cal(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, lambda_xi, lambda_theta, theta_bar, tau):
-    X_bar_P1, X_bar_P2 = Xbar_P(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, lambda_xi, lambda_theta, theta_bar)
+    X_bar_P1, X_bar_P2 = Xbar_P_cal(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, lambda_xi, lambda_theta, theta_bar)
     exp_xi = np.exp(-kappa_xi * tau)
     exp_theta = np.exp(-kappa_theta * tau)
     mu2 = X_bar_P2*(1-exp_theta)

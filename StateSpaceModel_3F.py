@@ -3,6 +3,7 @@ from Helper_function import stationary_cov_2f
 from Measurement_eq import computeYieldLoadings
 from Transition_eq import mu_cal, Lambda_cal, Q_cal, Xbar_P_cal
 import time
+import pandas as pd
 
 
 
@@ -96,9 +97,10 @@ def StateSpaceModel_3f(param, t, T, t_J):
     Omega[2, 0:2, :] = 0
     Omega[0:2, 2, :] = 0
     Omega[2, 2, :] = omega * indicator
+
     #check for i=21 and j=3 that the first entery in t_J is a jumping point
-    for i in range(N_obs):
-        for j in range(N_mat):
+    for i in range(N_obs): #start: i=0 end:i=1560
+        for j in range(N_mat): #start: j=0 end j:16
             A, z = computeYieldLoadings(t[i], T.iloc[i,j], t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta_bar)
             Z[j,:,i] = np.append(z, 1)
             d[j,i] = A
@@ -162,7 +164,6 @@ def kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int, P_int):
         Qi = Omega[:, :, i] @ Omega[:, :, i].T
         alpha = Mi @ alpha_upd + bi
         P = Mi @ P_upd @ Mi.T + Qi
-
     return loglik, filtered_alpha, filtered_P, innovations, innov_cov
 
 
@@ -180,15 +181,57 @@ def neg_loglik(param, t, T, t_J, y):
 
     return -loglik
 
-result = minimize(
+start = time.time()
+result_2 = minimize(
     neg_loglik,
     param,
     args=(t, T, t_J, y),
     method='Nelder-Mead',     # derivative-free — robust to the occasional blow-up region
-    options={'maxiter': 5000, 'xatol': 1e-8, 'fatol': 1e-6, 'disp': True}
+    options={'maxiter': 1500, 'xatol': 1e-8, 'fatol': 1e-6, 'disp': True}
 )
+end = time.time()
 
 print(result.success, result.message)
 print("Final -loglik:", result.fun)
 param_hat = result.x
 
+#now we have the callibrated estimates, now we want to plot the term structures:
+a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_hat, t, T, t_J)
+loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int,
+                                                                                  P_int)
+# --Filtered fit: y_hat_{t|t} = d_t + Z_t a_{t|t}  (info up to and including t)--
+#y = yEster_cali.to_numpy() #from calibration
+N_obs, N_mat = y.shape
+yfit_tt = np.full((N_obs, N_mat), np.nan)
+for i in range(N_obs):
+    yfit_tt[i, :] = d[:, i] + Z[:, :, i] @ filtered_alpha[:, i]
+
+#--One-step-ahead fit: y_hat_{t|t-1} = d_t + Z_t a_{t|t-1}  (info up to t-1)--
+#innovations are v_t = y_t - d_t - Z_t a_{t|t-1}, so the prediction is y_t - v_t
+yfit_tt1 = y - innovations.T
+
+
+####### Columns of y for the target maturities #######
+col_idx = [3, 7, 9, 16]   # 1M, 1Y, 3Y, 10Y in the order of ESTRZY
+labels = ['1M', '1Y', '3Y', '10Y']
+print("Columns used:", [yEster_cali.columns[j] for j in col_idx])
+print("Tenor (years, ACT/360) on first date:", np.round(mat_Estr_cali.iloc[0, col_idx].to_numpy(), 3))
+
+#plot
+import matplotlib.pyplot as plt
+dates = pd.to_datetime(t)
+fig, axes = plt.subplots(2, 2, figsize=(12, 8), sharex=True)
+for ax, j, lab in zip(axes.flat, col_idx, labels):
+    ax.plot(dates, y[:, j], 'k-', lw=1.0, label='Observed')
+    ax.plot(dates, yfit_tt[:, j], 'b-', lw=1.0, label=r'Filtered fit $Z_t a_{t|t} + d_t$')
+    ax.plot(dates, yfit_tt1[:, j], 'r--', lw=0.8, label=r'One-step-ahead $Z_t a_{t|t-1} + d_t$')
+    ax.set_title(lab)
+    ax.grid(True, alpha=0.3)
+axes[0, 0].legend(loc='best', fontsize=8)
+fig.tight_layout()
+plt.show()
+
+rmse_tt = np.sqrt(np.nanmean((y - yfit_tt) ** 2, axis=0)) * 1e4
+rmse_tt1 = np.sqrt(np.nanmean((y - yfit_tt1) ** 2, axis=0)) * 1e4
+for j, lab in zip(col_idx, labels):
+    print(f"{lab}: RMSE filtered = {rmse_tt[j]:.2f} bp, RMSE one-step-ahead = {rmse_tt1[j]:.2f} bp")
