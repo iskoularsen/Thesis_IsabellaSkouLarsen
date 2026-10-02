@@ -224,7 +224,7 @@ fig, axes = plt.subplots(2, 2, figsize=(12, 8), sharex=True)
 for ax, j, lab in zip(axes.flat, col_idx, labels):
     ax.plot(dates, y[:, j], 'k-', lw=1.0, label='Observed')
     ax.plot(dates, yfit_tt[:, j], 'b-', lw=1.0, label=r'Filtered fit $Z_t a_{t|t} + d_t$')
-    ax.plot(dates, yfit_tt1[:, j], 'r--', lw=0.8, label=r'One-step-ahead $Z_t a_{t|t-1} + d_t$')
+  #  ax.plot(dates, yfit_tt1[:, j], 'r--', lw=0.8, label=r'One-step-ahead $Z_t a_{t|t-1} + d_t$')
     ax.set_title(lab)
     ax.grid(True, alpha=0.3)
 axes[0, 0].legend(loc='best', fontsize=8)

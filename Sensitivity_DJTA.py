@@ -18,8 +18,12 @@ raw_OISZCMP1 = pd.read_excel("data.xlsx", sheet_name="OISZCMP1")
 raw_ECB_meetings = pd.read_excel("data.xlsx", sheet_name="BCE_meetings")
 ECB_meetings = pd.to_datetime(raw_ECB_meetings.iloc[:, 0])
 MP_dates_raw = pd.read_csv("data_MP.csv")
+#sand from Calibration file ESTRZY
 
-#Clean data.
+#------Clean data------
+#finding delta dy_t=y_t - y_{t-1} for the ESTRZY data across all maturities
+dESTRZY = ESTRZY.diff().dropna().reset_index(drop=True)
+
 # Convert to dates, sort chronologically, remove duplicates
 series_key = "MMSR.B.U2._X.BE.S1ZV._Z.T.BO.AT._X.AA._Z._Z.EUR._Z"
 # Keep only rows for this series
@@ -70,65 +74,84 @@ Large_moves = Delta_OIS_clean[
 t_J = t_J.to_numpy() #get from calibration file
 t = t_y #get from calibration file
 
-def sensitivity_fun(Large_moves, h_shift, t_J ):
-    surprises_dates = Large_moves["date"]
-    delta_f = Large_moves["date"]
+def sensitivity_fun(Large_moves, h_shift, t_J, ESTRZY ):
+    """
+     yields : DataFrame of observed yield LEVELS (dates x N_mat), same units as the model (decimals).
+     Returns dict of DataFrames (N_mat x n_events): Beta_DJTA, E_dy, E_dy_df, R_h.
+     """
+    surprises_dates = Large_moves["date"].reset_index(drop=True)
+    delta_f = Large_moves["M1"].reset_index(drop=True).to_numpy() * 1e-4  # bp -> decimals
+    n_surprises = len(surprises_dates)
 
-    index1 = np.flatnonzero(t.isin(surprises_dates))
+    #surprises_dates = Large_moves["date"]
+    #delta_f = Large_moves["M1"]
+
+    #positions of event dates in t
+    index1 = pd.Index(t).get_indexer(surprises_dates)
     index2 = index1 + h_shift
+    if (index2 >= len(t)).any():
+        raise ValueError("t + h runs past the end of the sample")
 
-    #timestep
-    h = pd.Series(
-        (t.iloc[index2].values - surprises_dates.values) / np.timedelta64(1, 'D') / 360,
-        index=surprises_dates.index,
-    )
 
-    #first jumping date
+    #timestep: h, first jumping date: T_1, time to first jumping date: tau_J
+    h = pd.Series( (t.iloc[index2].values - surprises_dates.values) / np.timedelta64(1, 'D') / 360,
+        index=surprises_dates.index,)
     T1 = surprises_dates.apply(lambda t_0: t_J[t_J > t_0].min())
     tau_J = (T1 - surprises_dates) / np.timedelta64(1, 'D') / 360
 
-    #---we need loading matricies using kalibrated values---
-    #a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_hat, t, T, t_J) ---- Z from here
-    #Q = Q_cal(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, h) --- v(h)
+    # --- calibrated parameters (computed once) ---
     kappa_xi_hat = np.exp(param_hat[0])
     sigma_xi_hat = np.exp(param_hat[1])
     kappa_theta_hat = np.exp(param_hat[2])
     theta_bar_hat = param_hat[3]
-    sigma_theta_hat= np.exp(param_hat[4])
-    omega = np.exp(param_hat[5])  # jumping process
+    sigma_theta_hat = np.exp(param_hat[4])
     a = np.array([1, 0])  # fixed jumping process
     rho_hat = 0.9 * (1 - 2 * np.exp(param_hat[6]) / (1 + np.exp(param_hat[6])))
-    sigma = np.exp(param_hat[7])
+    lambda_xi_hat = param_hat[8]
+    lambda_theta_hat = param_hat[9]
+
+    #System matrices for the state-space model (computed once)
+    #a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_hat, t, T, t_J) ---- Z from here
+    #Q = Q_cal(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, h)
     #Lambda = Lambda_cal(kappa_xi, kappa_theta, dt[i]) --- exp(-Kdt)
+    #X_t = first two elements of alpha though the kalman filter: filtered_alpha
+    X_P_hat = Xbar_P_cal(kappa_xi_hat, kappa_theta_hat, rho_hat, sigma_xi_hat, sigma_theta_hat, lambda_xi_hat,
+                         lambda_theta_hat, theta_bar_hat)
 
-    #to calculate
-    # X_t = first two elements of alpha though the kalman filter: filtered_alpha
+    #observed h-step yield changes y(t+h) - y(t)
+    dy_obs = ESTRZY.iloc[index2].to_numpy() - ESTRZY.iloc[index1].to_numpy()
 
-
-    Beta_DJTA = np.full((N_mat, len(surprises_dates)), np.nan)
+    Beta_DJTA = np.full((N_mat, n_surprises), np.nan)
+    E_dy, E_dy_df, R_h = (np.full((N_mat, n_surprises), np.nan) for _ in range(3))
 
     for i in range(len(surprises_dates)):
-        Jumpdate_t = tau_J[i]
+        Z_t = Z[:, 0:2, index1[i]]
+        Z_h = Z[:, 0:2, index2[i]]
+        X_t = filtered_alpha[0:2,index1[i]]
+
+        Jumpdate_t = tau_J[i] #T_1-t
         h_size = h[i]
-        Z_h = Z[:,0:2, index2[i] ]
-        X_t = filtered_alpha[:,index1[i]]
-        X_Q = np.array([theta_bar_hat, theta_bar_hat])
-        V_h = Q_cal(kappa_xi_hat, kappa_theta_hat, rho_hat, sigma_xi_hat, sigma_theta_hat, h_size)
-        exp_term = Lambda_cal(kappa_xi_hat, kappa_theta_hat, Jumpdate_t-h_size)
+        Q_h = Q_cal(kappa_xi_hat, kappa_theta_hat, rho_hat, sigma_xi_hat, sigma_theta_hat, h_size)
+        exp_term_J = Lambda_cal(kappa_xi_hat, kappa_theta_hat, Jumpdate_t-h_size) #exp(-K*(T_1-t-h))
+        exp_term_h = Lambda_cal(kappa_xi_hat, kappa_theta_hat, h_size) #exp(-K*h)
 
         #for all maturities calculate beta
-        Cov_t = Z_h @ V_h @ exp_term @ a
-        var_t = a.T @ exp_term @ V_h @ exp_term.T @ a
+        Cov_t = Z_h @ Q_h @ exp_term_J.T @ a
+        var_t = a.T @ exp_term_J @ Q_h @ exp_term_J.T @ a
         Beta_DJTA[:,i] = Cov_t/var_t
 
-        #for all maturitues we calculate E_t^Q[∆_hy(t,T)]:
+        #for all maturitues we calculate E_t^P[∆_hy(t,T)]:
         dA = d[:, index2[i] ] - d[:, index1[i] ]
-        dZ =  Z[:,0:2, index2[i] ] - Z[:,0:2, index1[i] ]
-        exp_term_h = Lambda_cal(kappa_xi_hat, kappa_theta_hat, h_size)
-        E_dy = dA + dZ @ X_t + Z_h * (np.identity(2)-exp_term_h)@(X_Q-X_t)
+        E_dy[:, i] = dA + (Z_h - Z_t) @ X_t + Z_h @ (np.identity(2) - exp_term_h) @ (X_P_hat - X_t)
+
+        #for all maturitues we calculate E_t^P[∆_hy(t,T)|∆f_t]
+        E_dy_df[:, i] = E_dy[:, i] + Beta_DJTA[:, i] * delta_f[i]
+
+        #now finding the residual: ∆_hy(t,T) - E_t^P[∆_hy(t,T)|∆f_t]
+        R_h[:, i] = dy_obs[i] - E_dy_df[:, i]
 
 
-    Beta_DJTA_mean = Beta_DJTA.mean(axis=1)
+Beta_DJTA_mean = Beta_DJTA.mean(axis=1)
 
 #more directly from the MATHLAB implementation
 pct_d, pct_u = 5, 95
@@ -146,9 +169,7 @@ PCT_MP = np.percentile(
 )
 
 ###### tying to calculate beta fran DJTA #####
-raw_OISZC = pd.read_excel("data.xlsx", sheet_name="OISZC")
-t = raw_OISZC['Date']
-h = np.diff(raw_OISZC['Date'])/ np.timedelta64(1, 'D') /360
+
 
 
 
