@@ -21,9 +21,6 @@ MP_dates_raw = pd.read_csv("data_MP.csv")
 #sand from Calibration file ESTRZY
 
 #------Clean data------
-#finding delta dy_t=y_t - y_{t-1} for the ESTRZY data across all maturities
-dESTRZY = ESTRZY.diff().dropna().reset_index(drop=True)
-
 # Convert to dates, sort chronologically, remove duplicates
 series_key = "MMSR.B.U2._X.BE.S1ZV._Z.T.BO.AT._X.AA._Z._Z.EUR._Z"
 # Keep only rows for this series
@@ -78,6 +75,7 @@ def sensitivity_fun(Large_moves, h_shift, t_J, ESTRZY ):
     """
      yields : DataFrame of observed yield LEVELS (dates x N_mat), same units as the model (decimals).
      Returns dict of DataFrames (N_mat x n_events): Beta_DJTA, E_dy, E_dy_df, R_h.
+     Large_moves is in bp, ESTRZY is in decimals, t_J and t are datetime64[D], h_shift is an integer.
      """
     surprises_dates = Large_moves["date"].reset_index(drop=True)
     delta_f = Large_moves["M1"].reset_index(drop=True).to_numpy() * 1e-4  # bp -> decimals
