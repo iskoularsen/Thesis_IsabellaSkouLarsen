@@ -146,8 +146,7 @@ def sensitivity_fun(Large_moves, h_shift, t_J, ESTRZY ):
         E_dy_df[:, i] = E_dy[:, i] + Beta_DJTA[:, i] * delta_f[i]
 
         #now finding the residual: ∆_hy(t,T) - E_t^P[∆_hy(t,T)|∆f_t]
-        R_h[:, i] = dy_obs[i] - E_dy_df[:, i]
-
+        R_h[:, i] = dy_obs[i,:] - E_dy_df[:, i]
 
 Beta_DJTA_mean = Beta_DJTA.mean(axis=1)
 
