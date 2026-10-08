@@ -36,9 +36,12 @@ import pandas as pd
 
 # setting start values
 param= np.array([0.4083, -5.4323, 0.3059, 0.0002,  -5.7018, -6.1787,  10.8253, -7.5671, 0, 0])
-T = matZC_Estr_cali #get from Calibration file
-t = t_y #get from calibration file
-t_J = t_J.to_numpy() #get from calibration file
+#T = matZC_Estr_cali #get from Calibration file
+#t = t_y #get from calibration file
+#t_J = t_J.to_numpy() #get from calibration file
+T = matZC_Estr_cali_np
+t = t_y_np
+t_J = t_J_np
 start = time.time()
 a_int, P_int, d, Z, Sigma, b, M , Omega = StateSpaceModel_3f(param, t, T, t_J)
 end = time.time()
@@ -68,7 +71,8 @@ def StateSpaceModel_3f(param, t, T, t_J):
     theta_bar = param[3]
     sigma_theta = np.exp(param[4])
     omega = np.exp(param[5]) #jumping process
-    a = np.array([1, 0])  # fixed jumping process
+    #a = np.array([1, 0])  # fixed jumping process
+    a = (1.0, 0.0)
     rho = 0.9*(1-2*np.exp(param[6])/(1+np.exp(param[6])))
     sigma = np.exp(param[7]) #std measurement error
 
@@ -98,10 +102,15 @@ def StateSpaceModel_3f(param, t, T, t_J):
     Omega[0:2, 2, :] = 0
     Omega[2, 2, :] = omega * indicator
 
+    # plain Python floats are much faster than numpy scalars in the loop
+    kappa_xi, sigma_xi, kappa_theta, theta_bar = float(kappa_xi), float(sigma_xi), float(kappa_theta), float(theta_bar)
+    sigma_theta, omega, rho, sigma = float(sigma_theta), float(omega), float(rho), float(sigma)
+
     #check for i=21 and j=3 that the first entery in t_J is a jumping point
     for i in range(N_obs): #start: i=0 end:i=1560
         for j in range(N_mat): #start: j=0 end j:16
-            A, z = computeYieldLoadings(t[i], T.iloc[i,j], t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta_bar)
+            #A, z = computeYieldLoadings(t[i], T.iloc[i,j], t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta_bar)
+            A, z = computeYieldLoadings(t[i], T[i, j], t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta_bar)
             Z[j,:,i] = np.append(z, 1)
             d[j,i] = A
         mu = mu_cal(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, lambda_xi, lambda_theta, theta_bar, dt[i])

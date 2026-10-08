@@ -70,3 +70,8 @@ t_J = raw_ECB_meetings['BCE_meetings'] + pd.Timedelta(days=6)
 # Extrapolate further meetings every 42 days, 80 more times
 future_jumps = t_J.iloc[-1] + pd.to_timedelta(range(42, 42 * 80 + 1, 42), unit='D')
 t_J = pd.concat([t_J, pd.Series(future_jumps)], ignore_index=True)
+
+####### Convert dates to numpy (much faster than pandas in loops) #######
+t_y_np = t_y.to_numpy().astype('datetime64[D]')
+matZC_Estr_cali_np = matZC_Estr_cali.to_numpy().astype('datetime64[D]')
+t_J_np = t_J.to_numpy().astype('datetime64[D]')

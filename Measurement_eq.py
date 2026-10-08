@@ -54,8 +54,24 @@ def affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta
     Psi = np.array([Psi_1,Psi_2])
     return Psi, Phi
 
+import math
+def affine_transform_2f_scalar(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta_bar, tau, u1, u2):
+    A = (u1*kappa_xi)/(kappa_theta-kappa_xi)
+    B = u2 - A
+    exp_xi = math.exp(-kappa_xi*tau)
+    exp_theta = math.exp(-kappa_theta*tau)
+    exp_2xi = math.exp(-2 * kappa_xi * tau)
+    exp_2theta = math.exp(-2 * kappa_theta * tau)
+    exp_xi_theta = math.exp(-tau*(kappa_theta+kappa_xi))
+    first_int = (1-exp_2xi)/(kappa_xi*4)*((sigma_xi * u1)**2 + (sigma_theta*A)**2 + 2*sigma_xi*sigma_theta*rho*u1*A) + (1-exp_2theta)/(kappa_theta*4)*(sigma_theta*B)**2 + (1-exp_xi_theta)/(kappa_theta+kappa_xi)*(sigma_theta**2*A*B+sigma_theta*sigma_xi*rho*u1*B)
+    second_int = (1-exp_xi)/(kappa_xi)*kappa_theta*theta_bar*A + (1-exp_theta)*theta_bar*B
+    Phi = first_int + second_int
+    Psi_1 = u1*exp_xi
+    Psi_2 = u2*exp_theta + kappa_xi/(kappa_theta-kappa_xi)*u1*(exp_xi-exp_theta)
+    return Psi_1, Psi_2, Phi
+
 start = time.time()
-Psi , Phi = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta_bar, tau, u1,u2)
+affine_transform_2f_scalar(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta_bar, tau, 1,1)
 end = time.time()
 print(end-start, Psi , Phi)
 
@@ -113,9 +129,11 @@ def computeYieldLoadings(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_
                                            F[0, i + 1], F[1, i + 1])
             G[i] = 0.5 * omega ** 2 * (T_tJ[i] ** 2) + G[i + 1] + Phi
             F[:, i] = -T_tJ[i] * a + Psi
-    tau = (T - t).days / ACT360
-    Psi0, Phi0 = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta_bar, (t_J[0]-t).days / ACT360,
-                                   F[0, 0], F[1, 0])
+    tau = (T - t) / np.timedelta64(1, 'D') / ACT360
+    #Psi0, Phi0 = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta_bar, (t_J[0]-t).days / ACT360,
+    #                               F[0, 0], F[1, 0])
+    Psi0, Phi0 = affine_transform_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta_bar,
+                                     (t_J[0] - t) / np.timedelta64(1, 'D') / ACT360, F[0, 0], F[1, 0])
     A = - 1/tau*(G[0]+Phi0)
     Z = - 1/tau*Psi0.T
     return A,Z
