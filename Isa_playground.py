@@ -166,7 +166,8 @@ plt.show()
 # -------------------
 # --- figure 1 ------
 # -------------------
-k = 19
+k = 19 # 2022/07/19
+k = 71 # 2023/08/31
 out_model_bp_matlab = out_matlab["E_dy_df"][:, k] * 1e4          # E_t[Δy | Δf], bp
 out_real_bp_matlab  = out_matlab["dy_obs"][:, k] * 1e4           # realized Δy, bp
 out_df_bp_matlab    = out_matlab["delta_f_bp"][k] * 1e4          # Δf (stored in decimals) -> bp
@@ -180,7 +181,7 @@ ax1.set_xticks(x, maturities)
 ax1.set_xlim(1, len(maturities))
 ax1.set_ylim(-1, 40)
 ax1.set_ylabel('bp')
-ax1.set_title(f"t =hej;  $\\Delta f_t$ = {out_df_bp_matlab:.2f} bps")
+ax1.set_title(f"t =2023/08/31;  $\\Delta f_t$ = {out_df_bp_matlab:.2f} bps")
 ax1.legend()
 plt.show()
 
@@ -203,7 +204,7 @@ for j in range(N_mat):
 
 fig2, ax2 = plt.subplots(figsize=(10, 5))
 ax2.plot(x, beta_DJTA_mean_matlab, '+:', lw=2, label=r'mean($\beta^{DJTA}(t,\tau)$)')
-ax2.plot(x, beta_down_matlab, '+:', lw=2, label=r'mean($\beta^{DJTA}(t,\tau)$) only down')
+#ax2.plot(x, beta_down_matlab, '+:', lw=2, label=r'mean($\beta^{DJTA}(t,\tau)$) only down')
 ax2.plot(x, beta_linreg_matlab, '+:', lw=2, label=r'($\beta(\tau)$)')
 ax2.plot(x, ci_low, '+:', lw=2, label=r'($conf low$)')
 ax2.plot(x, ci_high, '+:', lw=2, label=r'($conf high$)')
@@ -220,6 +221,26 @@ ecb_meetings = pd.to_datetime(BCE_meetings)
 only_mine   = Large_moves[~end_mine.isin(end_matlab)]
 only_mine_ecb = only_mine[only_mine["end"].isin(ecb_meetings)]
 only_matlab = Large_moves_matlab[~end_matlab.isin(end_mine)]
+
+meet = pd.DatetimeIndex(pd.to_datetime(BCE_meetings)).sort_values()
+end_dates = pd.DatetimeIndex(Large_moves.set_index("date").loc[pd.DatetimeIndex(out["dates"]), "end"])
+d2m = np.array([ (e - meet)[np.argmin(np.abs((e - meet).days))].days for e in end_dates ])
+
+in_matlab = end_dates.isin(pd.to_datetime(Large_moves_matlab["date"]))
+F = out["delta_f_bp"] * 1e4
+Y = out["dy_obs"] * 1e4
+
+def beta(mask):
+    X1 = np.column_stack([np.ones(mask.sum()), F[mask]])
+    return np.linalg.lstsq(X1, Y[:, mask].T, rcond=None)[0][1]
+
+print(pd.DataFrame({
+    "MATLAB":           beta(in_matlab),
+    "M":      beta(in_matlab | (d2m == 0)),
+    "M-1":       beta(in_matlab | (d2m == -1)),
+    "M+4-6)":     beta(in_matlab | ((d2m >= 4) & (d2m <= 6))),
+    "all":       beta(np.ones(len(F), bool)),
+}, index=maturities).round(2))
 
 
 # --------------------------------------------------------------------------

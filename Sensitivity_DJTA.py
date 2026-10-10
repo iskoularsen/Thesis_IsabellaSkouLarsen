@@ -142,9 +142,7 @@ def sensitivity_fun(Large_moves, h_shift, t, t_J, ESTRZY, params, Z, d, filtered
     return dict(dates=surprises_dates, delta_f_bp=delta_f, Beta_DJTA=Beta_DJTA,
                 E_dy=E_dy, E_dy_df=E_dy_df, dy_obs=dy_obs.T, R_h=R_h, X_P_hat=X_P_hat)
 
-
 out = sensitivity_fun(Large_moves, h_shift, t, t_J, ESTRZY, params, Z, d, filtered_alpha)
-
 
 # -------------------
 # --- figure 4 ------
@@ -169,7 +167,8 @@ plt.show()
 # --- figure 1 ------
 # -------------------
 out_dates = out["dates"]
-k = 37
+k = 25 # 2022/07/19
+k = 90  # 2023/08/31
 out_model_bp = out["E_dy_df"][:, k] * 1e4          # E_t[Δy | Δf], bp
 out_real_bp  = out["dy_obs"][:, k] * 1e4           # realized Δy, bp
 out_df_bp    = out["delta_f_bp"][k] * 1e4          # Δf (stored in decimals) -> bp
@@ -181,9 +180,9 @@ ax1.plot(x, out_real_bp, 'o:', lw=2, label='realized')
 ax1.axhline(0, color='grey', lw=0.5)
 ax1.set_xticks(x, maturities)
 ax1.set_xlim(1, len(maturities))
-ax1.set_ylim(-1, 40)
+ax1.set_ylim(1, -35)
 ax1.set_ylabel('bp')
-ax1.set_title(f"t =hej;  $\\Delta f_t$ = {out_df_bp:.2f} bps")
+ax1.set_title(f"t = 2023/08/31;  $\\Delta f_t$ = {out_df_bp:.2f} bps")
 ax1.legend()
 plt.show()
 
@@ -207,21 +206,73 @@ for j in range(N_mat):
 fig2, ax2 = plt.subplots(figsize=(10, 5))
 ax2.plot(x, beta_DJTA_mean, '+:', lw=2, label=r'mean($\beta^{DJTA}(t,\tau)$)')
 ax2.plot(x, beta_linreg, '+:', lw=2, label=r'($\beta(\tau)$)')
-ax2.plot(x, ci_low, '+:', lw=2, label=r'($conf low$)')
-ax2.plot(x, ci_high, '+:', lw=2, label=r'($conf high$)')
+ax2.plot(x, ci_low, lw=2, label=r'($conf low$)')
+ax2.plot(x, ci_high, lw=2, label=r'($conf high$)')
 ax2.set_xticks(x, maturities)
 ax2.set_xlim(1, len(maturities))
 ax2.set_ylim(-0.5, 3.5)
 ax2.legend()
 plt.show()
 
-# ----------------------------------------
-# linear regrsession of Δy on Δf to get β
-# ----------------------------------------
-from sklearn.linear_model import LinearRegression
-beta_linreg = np.full(N_mat, np.nan)
+# --------------- data remove ECB meeting dates ---------------
+# -------------------------------------------------------------
+
+# 1) roll day: two business days before each new maintenance period
+exclude_roll = pd.DatetimeIndex(MP_periods["Start"] - pd.offsets.BDay(2))
+# 2) ECB meeting days
+exclude_ecb = pd.DatetimeIndex(pd.to_datetime(BCE_meetings))
+# combined, normalized to midnight, unique and sorted
+exclude_dates_roll_ecb = exclude_roll.append(exclude_ecb).normalize().unique().sort_values()
+
+# keep only rows whose date is NOT one of those forward looking
+Delta_OIS_clean_roll_ecb = Delta_OISMP[ ~Delta_OISMP["end"].isin(exclude_dates_roll_ecb)].reset_index(drop=True)
+removed_roll_ecb = Delta_OISMP[Delta_OISMP["end"].isin(exclude_dates_roll_ecb)]
+threshold_roll_ecb = Delta_OIS_clean_roll_ecb["M1"].abs().quantile(0.90)
+Large_moves_roll_ecb = Delta_OIS_clean_roll_ecb[ Delta_OIS_clean_roll_ecb["M1"].abs() >= threshold_roll_ecb].sort_values("date").reset_index(drop=True)
+out_roll_ecb = sensitivity_fun(Large_moves_roll_ecb, h_shift, t, t_J, ESTRZY, params, Z, d, filtered_alpha)
+
+# -------------------
+# --- figure 2 ------
+# -------------------
+beta_DJTA_mean_roll_ecb = np.nanmean(out_roll_ecb["Beta_DJTA"], axis=1)  # mean over up AND down moves
+
+import statsmodels.api as sm
+beta_linreg_roll_ecb = np.full(N_mat, np.nan)
+ci_low_roll_ecb = np.full(N_mat, np.nan)
+ci_high_roll_ecb = np.full(N_mat, np.nan)
 for j in range(N_mat):
-    X = out["delta_f_bp"].reshape(-1, 1) * 1e-4   # Δf as a column vector
-    y = out["dy_obs"][j, :]   * 1e-4       # Δy for maturity j in bp
-    model = LinearRegression().fit(X, y)
-    beta_linreg[j] = model.coef_[0]
+    X = out_roll_ecb["delta_f_bp"].reshape(-1, 1) * 1e4   # Δf as a column vector
+    y = out_roll_ecb["dy_obs"][j, :]   * 1e4       # Δy for maturity j in bp
+    res = sm.OLS(y, sm.add_constant(X)).fit()
+    beta_linreg_roll_ecb[j] = res.params[1]
+    ci_low_roll_ecb[j] , ci_high_roll_ecb[j]  = res.conf_int(0.05)[1]
+
+
+fig2, ax2 = plt.subplots(figsize=(10, 5))
+ax2.plot(x, beta_DJTA_mean_roll_ecb, '+:', lw=2, label=r'mean($\beta^{DJTA}(t,\tau)$)')
+ax2.plot(x, beta_linreg_roll_ecb, '+:', lw=2, label=r'($\beta(\tau)$)')
+ax2.plot(x, ci_low_roll_ecb, lw=2, label=r'($conf low$)')
+ax2.plot(x, ci_high_roll_ecb, lw=2, label=r'($conf high$)')
+ax2.set_xticks(x, maturities)
+ax2.set_xlim(1, len(maturities))
+ax2.set_ylim(-0.5, 3.5)
+ax2.legend()
+plt.show()
+
+# -------------------
+# --- figure 4 ------
+# -------------------
+import matplotlib.pyplot as plt
+R_h_bp_roll_ecb = out_roll_ecb["R_h"] * 1e4
+PCT_roll_ecb  = np.nanpercentile(R_h_bp_roll_ecb, [5, 25, 50, 75, 95], axis=1, method="hazen")
+print(pd.DataFrame(PCT_roll_ecb , index=['p5', 'p25', 'p50', 'p75', 'p95'], columns=maturities).round(2))
+
+x = np.arange(1, N_mat + 1)
+fig, ax = plt.subplots(figsize=(12, 5))
+ax.plot(x, PCT_roll_ecb .T, '+:', lw=2)
+ax.set_xticks(x, maturities)
+ax.set_xlim(1, N_mat)
+ax.set_ylim(-30, 30)
+ax.set_title('Error percentiles, DJTA (3F)')
+ax.legend(['p5', 'p25', 'p50', 'p75', 'p95'], ncol=5)
+plt.show()
