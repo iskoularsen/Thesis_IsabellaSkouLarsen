@@ -1,5 +1,7 @@
 import numpy as np
 from scipy.linalg import expm
+import  pandas as pd
+import os
 
 ############################################################################
 #------ Calculats matrix exponentials and integral of matrix expnentials----
@@ -46,3 +48,34 @@ def stationary_cov_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta):
     s11 = s12 + sigma_xi**2 / (2 * kappa_xi)
     return np.array([[s11, s12],
                       [s12, s22]])
+
+### For loading data ###
+def load_inputs_csv(folder='sensitivity_inputs'):
+    """Read the CSVs written by export_sensitivity_inputs.py (your Python calibration)."""
+    f = lambda name: os.path.join(folder, name)
+    rd = lambda name: pd.read_csv(f(name), index_col='Date', parse_dates=['Date'])
+
+    p = pd.read_csv(f('params.csv'), index_col='name')['value']
+    states = rd('states.csv')
+    yields = rd('yields.csv')
+    d = rd('d.csv')
+    Z = np.stack([rd(f'Z_{s}.csv').to_numpy().T for s in ['xi', 'theta', 'J']
+                  if os.path.exists(f(f'Z_{s}.csv'))], axis=1)       # (N_mat, N_states, N_obs)
+
+    cal = dict(
+        k_xi=p['k_xi'], k_theta=p['k_theta'], theta_bar=p['theta_bar'],
+        sig_xi=p['sig_xi'], sig_theta=p['sig_theta'], rho=p['rho'],
+        State=states.to_numpy().T,          # (N_states, N_obs)
+        Z=Z,
+        d=d.to_numpy().T,                   # (N_mat, N_obs)
+        yEster=yields.to_numpy(),           # (N_obs, N_mat)
+        t_y=pd.DatetimeIndex(yields.index),
+        t_J=pd.DatetimeIndex(pd.read_csv(f('jump_dates.csv'), parse_dates=['Date'])['Date']),
+    )
+    OISZCMP1 = BCE_meetings = None
+    if os.path.exists(f('ois_mp1.csv')):
+        ois = pd.read_csv(f('ois_mp1.csv'), parse_dates=['Date'])
+        OISZCMP1 = pd.Series(ois['mid'].to_numpy(float), index=pd.DatetimeIndex(ois['Date']))
+    if os.path.exists(f('ecb_meetings.csv')):
+        BCE_meetings = pd.DatetimeIndex(pd.read_csv(f('ecb_meetings.csv'), parse_dates=['Date'])['Date'])
+    return OISZCMP1, BCE_meetings, cal

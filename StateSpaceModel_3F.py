@@ -35,18 +35,13 @@ import pandas as pd
 ##########################
 
 # setting start values
-param= np.array([0.4083, -5.4323, 0.3059, 0.0002,  -5.7018, -6.1787,  10.8253, -7.5671, 0, 0])
+param= np.array([0.4083, -5.4323, 0.3059, 0.2,  -5.7018, -6.1787,  10.8253, -7.5671, 0, 0])
 #T = matZC_Estr_cali #get from Calibration file
 #t = t_y #get from calibration file
 #t_J = t_J.to_numpy() #get from calibration file
 T = matZC_Estr_cali_np
 t = t_y_np
 t_J = t_J_np
-start = time.time()
-a_int, P_int, d, Z, Sigma, b, M , Omega = StateSpaceModel_3f(param, t, T, t_J)
-end = time.time()
-print(end-start)
-
 
 def StateSpaceModel_3f(param, t, T, t_J):
     N_obs =  T.shape[0] #number of observations
@@ -68,7 +63,7 @@ def StateSpaceModel_3f(param, t, T, t_J):
     kappa_xi = np.exp(param[0])
     sigma_xi = np.exp(param[1])
     kappa_theta = np.exp(param[2])
-    theta_bar = param[3]
+    theta_bar = param[3] * 1e-3
     sigma_theta = np.exp(param[4])
     omega = np.exp(param[5]) #jumping process
     #a = np.array([1, 0])  # fixed jumping process
@@ -130,8 +125,10 @@ def StateSpaceModel_3f(param, t, T, t_J):
     P_int[2, 2] = omega ** 2
 
     return a_int, P_int, d, Z, Sigma, b, M , Omega
-
-
+start = time.time()
+a_int, P_int, d, Z, Sigma, b, M , Omega = StateSpaceModel_3f(param, t, T, t_J)
+end = time.time()
+print(end-start)
 
 y = yEster_cali.to_numpy()
 def kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int, P_int):
@@ -175,7 +172,6 @@ def kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int, P_int):
         P = Mi @ P_upd @ Mi.T + Qi
     return loglik, filtered_alpha, filtered_P, innovations, innov_cov
 
-
 from scipy.optimize import minimize
 
 def neg_loglik(param, t, T, t_J, y):
@@ -190,24 +186,41 @@ def neg_loglik(param, t, T, t_J, y):
 
     return -loglik
 
+# start values (note: theta_bar is now 0.2 instead of 0.0002 because of the 1e-3 scaling)
+param = np.array([0.4083, -5.4323, 0.3059, 0.2, -5.7018, -6.1787, 10.8253, -7.5671, 0, 0])
+
+# prints progress after each iteration so you can see it is working
+iteration = [0]
+def show_progress(x):
+    iteration[0] += 1
+    print(f"iteration {iteration[0]}: -loglik = {neg_loglik(x, t, T, t_J, y):.4f}")
+
 start = time.time()
-result_2 = minimize(
+result = minimize(
     neg_loglik,
     param,
     args=(t, T, t_J, y),
-    method='Nelder-Mead',     # derivative-free — robust to the occasional blow-up region
-    options={'maxiter': 1500, 'xatol': 1e-8, 'fatol': 1e-6, 'disp': True}
+    method='L-BFGS-B',
+    callback=show_progress,
+    options={'maxiter': 500}
 )
 end = time.time()
 
-print(result.success, result.message)
-print("Final -loglik:", result.fun)
+print(f"time: {(end - start) / 60:.1f} min")
+print(result.message)
+print("estimated param:", result.x)
 param_hat = result.x
 
 #now we have the callibrated estimates, now we want to plot the term structures:
 a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_hat, t, T, t_J)
 loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int,
                                                                                   P_int)
+
+export_sensitivity_inputs( result.x, t, t_J, yEster_cali, d, Z, filtered_alpha,
+                              out_dir='sensitivity_inputs',
+                              OISZCMP1=raw_OISZCMP1,          # optional: Series/DataFrame of the OIS over next MP
+                              BCE_meetings=raw_ECB_meetings)  # optional: ECB meeting dates
+
 # --Filtered fit: y_hat_{t|t} = d_t + Z_t a_{t|t}  (info up to and including t)--
 #y = yEster_cali.to_numpy() #from calibration
 N_obs, N_mat = y.shape
@@ -244,3 +257,140 @@ rmse_tt = np.sqrt(np.nanmean((y - yfit_tt) ** 2, axis=0)) * 1e4
 rmse_tt1 = np.sqrt(np.nanmean((y - yfit_tt1) ** 2, axis=0)) * 1e4
 for j, lab in zip(col_idx, labels):
     print(f"{lab}: RMSE filtered = {rmse_tt[j]:.2f} bp, RMSE one-step-ahead = {rmse_tt1[j]:.2f} bp")
+
+
+"""
+Save everything the 3F sensitivity calculation needs to CSV files.
+
+Paste this at the end of your calibration script (after filtered_alpha has been
+computed with param_hat) and call:
+
+    export_sensitivity_inputs(param_hat, t, t_J, yEster_cali, d, Z, filtered_alpha,
+                              out_dir='sensitivity_inputs',
+                              OISZCMP1=OISZCMP1,          # optional: Series/DataFrame of the OIS over next MP
+                              BCE_meetings=BCE_meetings)  # optional: ECB meeting dates
+
+Files written (all in out_dir):
+    params.csv          name,value   (constrained parameters, same transforms as StateSpaceModel_3f)
+    states.csv          Date, xi, theta, J            filtered state a_{t|t}  (= MATLAB State)
+    yields.csv          Date, 17 maturities           observed Ester zero yields (decimal)
+    d.csv               Date, 17 maturities           measurement intercept d_t
+    Z_xi.csv            Date, 17 maturities           loading on xi
+    Z_theta.csv         Date, 17 maturities           loading on theta
+    Z_J.csv             Date, 17 maturities           loading on the jump state
+    jump_dates.csv      Date                          t_J
+    ois_mp1.csv         Date, mid                     (only if OISZCMP1 is given)
+    ecb_meetings.csv    Date                          (only if BCE_meetings is given)
+"""
+
+import os
+def constrained_params(param):
+    """Same transformation as in StateSpaceModel_3f."""
+    p = dict(
+        k_xi=np.exp(param[0]),
+        sig_xi=np.exp(param[1]),
+        k_theta=np.exp(param[2]),
+        theta_bar=param[3] * 1e-3,
+        sig_theta=np.exp(param[4]),
+        omega=np.exp(param[5]),
+        rho=0.9 * (1 - 2 * np.exp(param[6]) / (1 + np.exp(param[6]))),
+        sigma=np.exp(param[7]),
+        lambda_xi=param[8] if len(param) > 8 else 0.0,
+        lambda_theta=param[9] if len(param) > 9 else 0.0,
+    )
+    return {k: float(v) for k, v in p.items()}
+
+
+def export_sensitivity_inputs(param_hat, t, t_J, yEster_cali, d, Z, filtered_alpha,
+                              out_dir='sensitivity_inputs', OISZCMP1=None, BCE_meetings=None):
+    os.makedirs(out_dir, exist_ok=True)
+    dates = pd.DatetimeIndex(pd.to_datetime(np.asarray(t)), name='Date')
+    N_obs = len(dates)
+
+    if isinstance(yEster_cali, pd.DataFrame):
+        y = yEster_cali.to_numpy(float)
+        mats = [str(c) for c in yEster_cali.columns]
+    else:
+        y = np.asarray(yEster_cali, float)
+        mats = [f'm{j+1}' for j in range(y.shape[1])]
+    N_mat = y.shape[1]
+
+    # consistency checks
+    assert d.shape == (N_mat, N_obs), f'd has shape {d.shape}, expected {(N_mat, N_obs)}'
+    assert Z.shape[0] == N_mat and Z.shape[2] == N_obs, f'Z has shape {Z.shape}'
+    assert filtered_alpha.shape[1] == N_obs, f'filtered_alpha has shape {filtered_alpha.shape}'
+
+    # parameters
+    pd.Series(constrained_params(param_hat), name='value').rename_axis('name') \
+        .to_csv(os.path.join(out_dir, 'params.csv'))
+
+    # filtered states
+    state_names = ['xi', 'theta', 'J'][:filtered_alpha.shape[0]]
+    pd.DataFrame(filtered_alpha.T, index=dates, columns=state_names) \
+        .to_csv(os.path.join(out_dir, 'states.csv'), float_format='%.12g')
+
+    # yields, intercepts, loadings (one file per state)
+    pd.DataFrame(y, index=dates, columns=mats) \
+        .to_csv(os.path.join(out_dir, 'yields.csv'), float_format='%.12g')
+    pd.DataFrame(d.T, index=dates, columns=mats) \
+        .to_csv(os.path.join(out_dir, 'd.csv'), float_format='%.12g')
+    for k, name in enumerate(['xi', 'theta', 'J'][:Z.shape[1]]):
+        pd.DataFrame(Z[:, k, :].T, index=dates, columns=mats) \
+            .to_csv(os.path.join(out_dir, f'Z_{name}.csv'), float_format='%.12g')
+
+    # jump dates
+    pd.DataFrame({'Date': pd.to_datetime(np.asarray(t_J).ravel())}) \
+        .to_csv(os.path.join(out_dir, 'jump_dates.csv'), index=False)
+
+    # optional: OIS over next MP and ECB meeting dates
+    if OISZCMP1 is not None:
+        if isinstance(OISZCMP1, pd.DataFrame):
+            ois = OISZCMP1[['Date', 'mid']] if 'Date' in OISZCMP1.columns \
+                else OISZCMP1[['mid']].rename_axis('Date').reset_index()
+        else:
+            ois = pd.DataFrame({'Date': OISZCMP1.index, 'mid': OISZCMP1.to_numpy()})
+        ois.to_csv(os.path.join(out_dir, 'ois_mp1.csv'), index=False)
+    if BCE_meetings is not None:
+        pd.DataFrame({'Date': pd.to_datetime(np.asarray(BCE_meetings).ravel())}) \
+            .to_csv(os.path.join(out_dir, 'ecb_meetings.csv'), index=False)
+
+    print(f'Saved sensitivity inputs to {os.path.abspath(out_dir)} '
+          f'({N_obs} dates, {N_mat} maturities, {filtered_alpha.shape[0]} states)')
+
+######## NOT USED other optimizer ########
+iteration = [0]
+
+def show_progress(x):
+    iteration[0] += 1
+    print(f"iteration {iteration[0]}: -loglik = {neg_loglik(x, t, T, t_J, y):.4f}")
+
+start = time.time()
+result_BFGS = minimize(
+    neg_loglik,
+    param,
+    args=(t, T, t_J, y),
+        method='BFGS',
+        callback=show_progress,
+        options={'maxiter': 500}
+    )
+    end = time.time()
+
+    print(f"time: {(end - start) / 60:.1f} min")
+    print(result_BFGS.message)
+    print("estimated param:", result_BFGS.x)
+
+    start = time.time()
+    result_2 = minimize(
+        neg_loglik,
+        param,
+        args=(t, T, t_J, y),
+        method='Nelder-Mead',  # derivative-free — robust to the occasional blow-up region
+        options={'maxiter': 1500, 'xatol': 1e-8, 'fatol': 1e-6, 'disp': True}
+    )
+    end = time.time()
+
+    print(result.success, result.message)
+    print("Final -loglik:", result.fun)
+    param_hat = result.x
+
+    ################################################

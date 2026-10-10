@@ -7,9 +7,9 @@ from StateSpaceModel_3F import StateSpaceModel_3f, kalman_filter_loglik, neg_log
 
 ###### USER INPUT #######
 #Uses your own functions: StateSpaceModel_3f, kalman_filter_loglik, neg_loglik
-#t   : observation dates (np.datetime64 array), same as in calibration
-#T   : (N_obs x N_mat) DataFrame of maturity dates, ON ... 10Y, same as in calibration
-#t_J : ECB jump dates (np.datetime64 array), same as in calibration (must lie in t)
+#t = t_y_np      : observation dates (np.datetime64 array), same as in calibration
+#T = matZC_Estr_cali_np    : (N_obs x N_mat) np.datetime64 array, ON ... 10Y, same as in calibration
+#t_J = t_J_np : ECB jump dates (np.datetime64 array), same as in calibration (must lie in t)
 #########################
 
 labels = ['ON', '2D', '1W', '1M', '3M', '6M', '9M', '1Y', '2Y', '3Y',
@@ -21,7 +21,7 @@ def make_raw_param(kappa_xi, sigma_xi, kappa_theta, theta_bar, sigma_theta, omeg
     #inverse of rho = 0.9*(1-2*exp(x)/(1+exp(x)))
     p = (1 - rho / 0.9) / 2
     x_rho = np.log(p / (1 - p))
-    return np.array([np.log(kappa_xi), np.log(sigma_xi), np.log(kappa_theta), theta_bar,
+    return np.array([np.log(kappa_xi), np.log(sigma_xi), np.log(kappa_theta), theta_bar/ 1e-3,
                      np.log(sigma_theta), np.log(omega), x_rho, np.log(sigma),
                      lambda_xi, lambda_theta])
 
@@ -31,7 +31,7 @@ param_true = make_raw_param(kappa_xi=1.5042, sigma_xi=0.0043731, kappa_theta=1.3
 
 
 ####### Simulation under P #######
-def simulate_yields_P(param, t, T, t_J, seed=None, r0=None):
+def simulate_yields_P(param, t, T, t_J, seed=None):
     rng = np.random.default_rng(seed)
     N_obs = T.shape[0] #number of observations
     N_mat = T.shape[1] #number of maturities
@@ -101,15 +101,19 @@ print('RMSE innovations (bp):', 1e4 * np.sqrt(np.nanmean(innovations ** 2)), ' t
 
 ####### Check 2: calibrate on simulated data and compare with the truth #######
 def to_natural(param):
-    return np.array([np.exp(param[0]), np.exp(param[1]), np.exp(param[2]), param[3], np.exp(param[4]),
+    return np.array([np.exp(param[0]), np.exp(param[1]), np.exp(param[2]), param[3]*1e-3, np.exp(param[4]),
                      np.exp(param[5]), 0.9 * (1 - 2 * np.exp(param[6]) / (1 + np.exp(param[6]))),
                      np.exp(param[7]), param[8], param[9]])
 
 names = ['kappa_xi', 'sigma_xi', 'kappa_theta', 'theta_bar', 'sigma_theta', 'omega', 'rho', 'sigma', 'lambda_xi', 'lambda_theta']
 
-param0 = param_true + 0.2 * np.random.default_rng(0).standard_normal(len(param_true)) #perturbed start
-result_sim = minimize(neg_loglik, param0, args=(t, T, t_J, y), method='Nelder-Mead',
-                      options={'maxiter': 2000, 'xatol': 1e-6, 'fatol': 1e-6, 'disp': True})
+rng = np.random.default_rng(0)
+pert_size = np.array([0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.0, 0.0])
+param0 = param_true + pert_size * rng.standard_normal(len(param_true))
+param0[8:] = 0
+result_sim = minimize(neg_loglik, param0, args=(t, T, t_J, y), method='L-BFGS-B',
+                      options={'maxiter': 500, 'disp': True})
+print(result_sim.message)
 
 comparison = pd.DataFrame({'true': to_natural(param_true), 'start': to_natural(param0),
                            'estimated': to_natural(result_sim.x)}, index=names)
@@ -118,12 +122,38 @@ print('neg loglik at truth:', neg_loglik(param_true, t, T, t_J, y), ' at estimat
 
 
 ####### Optional: Monte Carlo over several seeds (slow: one calibration per seed) #######
-# n_sim = 10
-# estimates = []
-# for s in range(n_sim):
-#     y_s, _ = simulate_yields_P(param_true, t, T, t_J, seed=100 + s)
-#     res = minimize(neg_loglik, param_true, args=(t, T, t_J, y_s.to_numpy()), method='Nelder-Mead',
-#                    options={'maxiter': 2000, 'disp': False})
-#     estimates.append(to_natural(res.x))
-# estimates = pd.DataFrame(estimates, columns=names)
-# print(pd.DataFrame({'true': to_natural(param_true), 'mean': estimates.mean(), 'std': estimates.std()}))
+ n_sim = 10
+ estimates = []
+ for s in range(n_sim):
+     y_s, _ = simulate_yields_P(param_true, t, T, t_J, seed=100 + s)
+     res = (minimize(neg_loglik, param_true, args=(t, T, t_J, y), method='L-BFGS-B',
+                      options={'maxiter': 500, 'disp': True}))
+     estimates.append(to_natural(res.x))
+ estimates = pd.DataFrame(estimates, columns=names)
+ print(pd.DataFrame({'true': to_natural(param_true), 'mean': estimates.mean(), 'std': estimates.std()}))
+
+
+ #### likelihood ratio test, to see significance of the risk premia parameters (lambda_xi, lambda_theta)
+result_sim_restricted = minimize(neg_loglik, result_sim.x[:8], args=(t, T, t_J, y), method='L-BFGS-B',
+                          options={'maxiter': 500})
+
+LR = 2 * (result_sim_restricted.fun - result_sim.fun)      # fun = negative loglik
+from scipy.stats import chi2
+p_value = chi2.sf(LR, df=2)                     # 2 restrictions: lambda_xi = lambda_theta = 0
+print(f"LR = {LR:.2f}, p-value = {p_value:.4f}")
+
+
+#### testing how big lambda_xi and lambda_theta can be before they become significant (p < 0.05) in the likelihood ratio test
+param_lamda= make_raw_param(kappa_xi=1.5042, sigma_xi=0.0043731, kappa_theta=1.3578, theta_bar=0.00020136,
+                            sigma_theta=0.0033399, omega=0.0020732, rho=-0.85, sigma=0.00051719,
+                            lambda_xi=0.0023246, lambda_theta=-0.0016896)
+y_sim_lamda, alpha_true_lamda = simulate_yields_P(param_lamda, t, T, t_J, seed=3)
+y_lamda = y_sim_lamda.to_numpy()
+result_sim_lambda = minimize(neg_loglik, param_lamda, args=(t, T, t_J, y_lamda), method='L-BFGS-B',
+                          options={'maxiter': 500})
+result_sim_lamda_restricted = minimize(neg_loglik, param_lamda[:8], args=(t, T, t_J, y_lamda), method='L-BFGS-B',
+                          options={'maxiter': 500})
+LR_lamda = 2 * (result_sim_lamda_restricted.fun - result_sim_lambda.fun)      # fun = negative loglik
+from scipy.stats import chi2
+p_value = chi2.sf(LR_lamda, df=2)                     # 2 restrictions: lambda_xi = lambda_theta = 0
+print(f"LR = {LR_lamda:.2f}, p-value = {p_value:.4f}")

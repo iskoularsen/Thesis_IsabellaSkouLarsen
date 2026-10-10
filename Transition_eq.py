@@ -60,6 +60,8 @@ def Q_cal(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, tau):
     Q11 = (1-exp_2xi)/(2*kappa_xi)*(sigma_xi**2-2*sigma_theta*sigma_xi*rho*k+sigma_theta**2*k**2) + (1-exp_xi_theta)/(kappa_theta+kappa_xi)*(2*sigma_theta*sigma_xi*rho*k-2*sigma_theta**2*k**2) + (1-exp_2theta)/(2*kappa_theta)*sigma_theta**2*k**2
     return np.array([[Q11, Q12],
                       [Q12,      Q22]])
+
+
 #### NOT USED ##########
 #using matrix multiplication slower runtime
 ########################
