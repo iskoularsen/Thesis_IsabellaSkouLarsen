@@ -4,7 +4,7 @@ from Helper_function import Van_loan, unpack_params
 
 #importing data from data.xlsx
 
-raw_OISZC = pd.read_excel("data.xlsx", sheet_name="OISZC") #complete dataset nu missingvalues
+raw_OISZC = pd.read_excel("data.xlsx", sheet_name="OISZC") #complete dataset no missingvalues
 raw_OISZCMP1 = pd.read_excel("data.xlsx", sheet_name="OISZCMP1")
 raw_ECB_meetings = pd.read_excel("data.xlsx", sheet_name="BCE_meetings")
 

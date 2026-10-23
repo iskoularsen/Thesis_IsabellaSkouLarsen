@@ -131,8 +131,9 @@ def sensitivity_fun(Large_moves, h_shift, t, t_J, ESTRZY, params, Z, d, filtered
         Beta_DJTA[:,i] = Cov_t/var_t
 
         #for all maturitues we calculate E_t^P[∆_hy(t,T)]:
+        is_jump = np.isin(t[index1], t_J) #new
         dA = d[:, index2[i] ] - d[:, index1[i] ]
-        E_dy[:, i] = dA + (Z_h - Z_t) @ X_t + Z_h @ (np.identity(2) - exp_term_h) @ (X_P_hat - X_t)
+        E_dy[:, i] = dA + (Z_h - Z_t) @ X_t + Z_h @ (np.identity(2) - exp_term_h) @ (X_P_hat - X_t) + is_jump[i] * Z[:, 2, index2[i]] * X_t[0] #new check that it has a value whenever there is a jump
 
         #for all maturitues we calculate E_t^P[∆_hy(t,T)|∆f_t]
         E_dy_df[:, i] = E_dy[:, i] + Beta_DJTA[:, i] * delta_f[i]
@@ -167,7 +168,7 @@ plt.show()
 # --- figure 1 ------
 # -------------------
 out_dates = out["dates"]
-k = 25 # 2022/07/19
+#k = 25 # 2022/07/19
 k = 90  # 2023/08/31
 out_model_bp = out["E_dy_df"][:, k] * 1e4          # E_t[Δy | Δf], bp
 out_real_bp  = out["dy_obs"][:, k] * 1e4           # realized Δy, bp

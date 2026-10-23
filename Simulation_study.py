@@ -82,7 +82,7 @@ plt.tight_layout()
 plt.show()
 
 
-####### Check 1 (cheap): filter at the TRUE parameters should track the true states #######
+####### Check 1: filter at the TRUE parameters should track the true states #######
 a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_true, t, T, t_J)
 loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int, P_int)
 #if your filter returns (N_states, N_obs), transpose it

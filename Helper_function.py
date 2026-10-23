@@ -25,7 +25,7 @@ def Van_loan(h, K, Sigma):
 
     A_d = M22.T               # = expm(-K * h)
     Q_d = M22.T @ M12
-    #Q_d = 0.5 * (Q_d + Q_d.T)  # symmetrize for numerical safety
+    Q_d = 0.5 * (Q_d + Q_d.T)  # symmetrize for numerical safety
     return A_d, Q_d
 
 def unpack_params(params):
