@@ -176,15 +176,27 @@ from scipy.optimize import minimize
 
 def neg_loglik(param, t, T, t_J, y):
     try:
-        a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param, t, T, t_J)
-        loglik, *_ = kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int, P_int)
-    except (np.linalg.LinAlgError, ValueError, FloatingPointError):
-        return 1e10   # penalize numerically broken parameter regions instead of crashing
-
+        with np.errstate(over='ignore', invalid='ignore', divide='ignore'):
+            a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param, t, T, t_J)
+            loglik, *_ = kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int, P_int)
+    except (np.linalg.LinAlgError, ValueError, FloatingPointError, ZeroDivisionError, OverflowError):
+        return 1e10
     if not np.isfinite(loglik):
         return 1e10
-
     return -loglik
+
+
+#def neg_loglik(param, t, T, t_J, y):
+#    try:
+#        a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param, t, T, t_J)
+#        loglik, *_ = kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int, P_int)
+#    except (np.linalg.LinAlgError, ValueError, FloatingPointError):
+#        return 1e10   # penalize numerically broken parameter regions instead of crashing
+#
+#    if not np.isfinite(loglik):
+#        return 1e10
+#
+#    return -loglik
 
 # start values (note: theta_bar is now 0.2 instead of 0.0002 because of the 1e-3 scaling)
 param = np.array([0.4083, -5.4323, 0.3059, 0.2, -5.7018, -6.1787, 10.8253, -7.5671, 0, 0])
@@ -436,7 +448,7 @@ param_hat = result.x
 
 
 
-#-------------------------------- TEST --------------------------------
+#-------------------------------- TEST NOT USED --------------------------------
 def StateSpaceModel_3f(param, t, T, t_J):
     N_obs, N_mat = T.shape
     N_states = 3                                    # xi, theta, r
