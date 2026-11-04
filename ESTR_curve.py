@@ -3,19 +3,18 @@ import pandas as pd
 from datetime import date, timedelta
 from dateutil.easter import easter
 from dateutil.relativedelta import relativedelta
+from scipy.optimize import brentq
 
 
-##### importing and cleaning data #########
-df = pd.read_excel("ESTR_OIS_data", sheet_name="Samlet", index_col=0, parse_dates=True) / 100
-
-
-
+##### DEFINING DAYCOUNT CONVENTIONS #########
 PAY_LAG = 1                      # business days from accrual end to payment
 DAY_BASIS = 365.0                # tau = calendar days / DAY_BASIS, used for every yield
 ON_LAG = 1                       # 1 = fixing based on transactions t-1 is unknown on t
 
-
 #ON, TN, 1W, 1M, 3M, 6M, 9M, 1Y, 2Y, 3Y, 4Y, 5Y, 6Y, 7Y, 8Y, 9Y, 10Y
+IN = ["ON", "1W", "1M", "3M", "6M", "9M",
+       "1Y", "2Y", "3Y", "4Y", "5Y", "6Y", "7Y", "8Y", "9Y", "10Y"]
+SWAPS = IN[1:]
 OUT = ["ON", "TN", "1W", "1M", "3M", "6M", "9M",
        "1Y", "2Y", "3Y", "4Y", "5Y", "6Y", "7Y", "8Y", "9Y", "10Y"]
 
@@ -89,9 +88,33 @@ def payment_schedule(t, ten):
         payment_dates.append(return_bankday(end_date, PAY_LAG))
     return accrual_dates, payment_dates
 
+############### IMPORTING DATA AND CLEANING ###########
+df = pd.read_excel("ESTR_OIS_data.xlsx", sheet_name="Samlet")
+df.iloc[:, 1:] = df.iloc[:, 1:] / 100        # rates (all columns except the first) to decimals
+df = df.set_index(df.columns[0])              # first column (the dates) becomes the index
+df.index = pd.to_datetime(df.index)
+df = df.sort_index()
+#onlt target days
+df = df[[bankday_check(ts.date()) for ts in df.index]]
+# lag val for short rate
+df["ESTRON"] = df["ESTRON"].shift(ON_LAG)
+
+# for missing values we roll forward the last known value
+df = df.replace(0, np.nan)
+df = df.ffill()
+
+#remove oldest row as it has no ESTRON value
+df = df.iloc[1:]
+
+#only theses tenors are used in the curve construction
+df = df[["ESTRON", "EUR Swap (ESTR) 1W", "EUR Swap (ESTR) 1M", "EUR Swap (ESTR) 3M", "EUR Swap (ESTR) 6M",
+         "EUR Swap (ESTR) 9M", "EUR Swap (ESTR) 1Y", "EUR Swap (ESTR) 2Y", "EUR Swap (ESTR) 3Y",
+         "EUR Swap (ESTR) 4Y", "EUR Swap (ESTR) 5Y", "EUR Swap (ESTR) 6Y", "EUR Swap (ESTR) 7Y", "EUR Swap (ESTR) 8Y",
+         "EUR Swap (ESTR) 9Y", "EUR Swap (ESTR) 10Y"]]
+#renaming them
+df.columns = ["ON", "1W", "1M", "3M", "6M", "9M", "1Y", "2Y", "3Y", "4Y", "5Y", "6Y", "7Y", "8Y", "9Y", "10Y"]
 
 ############### CURVE BUILDING ###############
-
 # interpolation. we know lnP is linear
 # x:point we want to interpolate, knot_days: known knotes, knot_lnP: known lnP at the knots
 def ln_P(x, knot_days, knot_lnP):
@@ -111,7 +134,7 @@ def build_curve(t, quotes):
     # forward rate f(t,t1) = ln(K/360+1)*365/payment1
     segments["ON"] = (t1, -knot_lnP[-1] / (payment1 / DAY_BASIS))
 
-    for ten in [s for s in SWAPS if s in quotes]:
+    for ten in [s for s in SWAPS if s in quotes]: #ON, 1W, 1M, 3M, 6M, 9M, 1Y, 2Y, 3Y, 4Y, 5Y, 6Y, 7Y, 8Y, 9Y, 10Y
         K = quotes[ten]
         accrual_dates, payment_dates = payment_schedule(t, ten)
         x_prev, l_prev = knot_days[-1], knot_lnP[-1]  # last known knot
@@ -154,5 +177,36 @@ def build_curve(t, quotes):
     return knot_days, knot_lnP, segments
 
 
+############### TESTING ###############
+res = {name: {} for name in ["Yield", "DF", "Tau", "Maturity", "Payment", "Forward"]}
+for ts, row in df.iterrows():
+    t = ts.date()
+    quotes = row.dropna().to_dict()
+    if "ON" not in quotes:
+        print(f"{t}: skipped, no ESTRON fixing")
+        continue
+    knot_days, knot_lnP, segments = build_curve(t, quotes)
 
 
+    ## converting to zero rates on the maturity date
+    mats = {ten: maturity(t, ten) for ten in OUT}
+    x = np.array([(m - t).days for m in mats.values()])
+    lnP = ln_P(x, knot_days, knot_lnP)
+    lnP[x > knot_days[-1]] = np.nan  # beyond the last quote: no extrapolation
+    tau = x / DAY_BASIS
+    res["Maturity"][ts] = {ten: pd.Timestamp(m) for ten, m in mats.items()}
+    res["Tau"][ts] = dict(zip(OUT, tau))
+    res["DF"][ts] = dict(zip(OUT, np.exp(lnP)))
+    res["Yield"][ts] = dict(zip(OUT, -lnP / tau))
+
+    # knots (payment dates) and the forward on the segment ending at each knot
+    res["Payment"][ts] = {ten: pd.Timestamp(d) for ten, (d, f) in segments.items()}
+    res["Forward"][ts] = {ten: f for ten, (d, f) in segments.items()}
+
+
+with pd.ExcelWriter("estr_zero_curve.xlsx") as w:
+    for name, d in res.items():
+        out = pd.DataFrame.from_dict(d, orient="index")
+        out.index.name = "Date"
+        out.to_excel(w, sheet_name=name)
+print(f"Written { "estr_zero_curve.xlsx"}: {len(res['Yield'])} trade dates")
