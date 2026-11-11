@@ -51,7 +51,7 @@ def Lambda_cal(kappa_xi, kappa_theta, tau):
                       [0,      exp_theta]])
 
 def Q_cal(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, tau):
-    exp_2xi = np.exp(-2 * kappa_xi * tau)  # <-- was exp(-kappa_xi*tau)
+    exp_2xi = np.exp(-2 * kappa_xi * tau)
     exp_2theta = np.exp(-2 * kappa_theta * tau)
     exp_xi_theta = np.exp(-tau * (kappa_theta + kappa_xi))
     k = kappa_xi/(kappa_xi-kappa_theta)

@@ -90,10 +90,10 @@ def sensitivity_fun(Large_moves, h_shift, t, t_J, ESTRZY, params, Z, d, filtered
     index2 = index1 + h_shift
 
     #timestep: h, first jumping date: T_1, time to first jumping date: tau_J
-    h = pd.Series( (t[index2].values - surprises_dates.values) / np.timedelta64(1, 'D') / 360,
+    h = pd.Series( (t[index2].values - surprises_dates.values) / np.timedelta64(1, 'D') / 365,
         index=surprises_dates.index,)
     T1 = surprises_dates.apply(lambda t_0: t_J[t_J > t_0].min())
-    tau_J = (T1 - surprises_dates) / np.timedelta64(1, 'D') / 360
+    tau_J = (T1 - surprises_dates) / np.timedelta64(1, 'D') / 365
 
     # --- calibrated parameters (computed once) ---
     kappa_xi_hat = params['k_xi']

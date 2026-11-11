@@ -78,9 +78,9 @@ def StateSpaceModel_3f(param, t, T, t_J):
         lambda_xi = param[8]  # market price of risk of xi
         lambda_theta = param[9]  # market price of risk of theta
 
-    ACT360 = 360
+    ACT365 = 365
     indicator = np.isin(t, t_J).astype(int)
-    dt = np.diff(t) / np.timedelta64(1, 'D') / ACT360
+    dt = np.diff(t) / np.timedelta64(1, 'D') / ACT365
     dt = np.append(dt, dt[-1])
 
     #Constant entries for Measurement matrix
@@ -210,7 +210,7 @@ def show_progress(x):
 start = time.time()
 result = minimize(
     neg_loglik,
-    param,
+    param_hat,
     args=(t, T, t_J, y),
     method='L-BFGS-B',
     callback=show_progress,

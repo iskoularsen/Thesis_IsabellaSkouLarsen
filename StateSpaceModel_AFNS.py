@@ -93,8 +93,8 @@ def StateSpacemodel_AFNS(param_NS, t, T, Modeltype):
     #correct parameters
     lamda_NS, KP_NS, thetaP_NS, Sigma_NS, Sigma_xi_NS = unpack_params_AFNS(param_NS, Modeltype)
 
-    ACT360 = 360
-    dt = np.diff(t) / np.timedelta64(1, 'D') / ACT360
+    ACT365 = 365
+    dt = np.diff(t) / np.timedelta64(1, 'D') / ACT365
     dt = np.append(dt, dt[-1])
 
     H_chol = Sigma_xi_NS * np.eye(N_mat)
@@ -102,7 +102,7 @@ def StateSpacemodel_AFNS(param_NS, t, T, Modeltype):
 
     for i in range(N_obs):
         # measurement matrices
-        tau = (T[i, :] - t[i]) / np.timedelta64(1, 'D') / ACT360
+        tau = (T[i, :] - t[i]) / np.timedelta64(1, 'D') / ACT365
         B[:, :, i] = measurementLoadings_AFNS(tau, lamda_NS)
         A[:, i] = - AFNS_adj_term(lamda_NS, Sigma_NS, tau)
 

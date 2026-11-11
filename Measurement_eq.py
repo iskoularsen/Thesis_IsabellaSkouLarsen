@@ -56,12 +56,12 @@ print(end-start, Psi , Phi)
 #T (tau in the paper) is the maturity time of the ZC contract Date variabel (1 dim)
 
 def computeYieldLoadings(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, theta_bar):
-    ACT360 = 360
+    ACT365 = 365
     t_J = t_J[(t <= t_J) & (t_J < T)]
     if t_J.size == 0:
         return 0, np.array([0, 0])
-    T_tJ = ((T - t_J) / np.timedelta64(1, 'D') / ACT360).tolist()
-    diff_tJ = (np.diff(t_J) / np.timedelta64(1, 'D') / ACT360).tolist()
+    T_tJ = ((T - t_J) / np.timedelta64(1, 'D') / ACT365).tolist()
+    diff_tJ = (np.diff(t_J) / np.timedelta64(1, 'D') / ACT365).tolist()
     number_jumps = len(t_J)
     # start of the backward recursion (last jump before T)
     G = 0.5 * omega ** 2 * T_tJ[-1] ** 2
@@ -73,8 +73,8 @@ def computeYieldLoadings(t, T, t_J, a, omega, kappa_xi, kappa_theta, rho, sigma_
         G = 0.5 * omega ** 2 * T_tJ[i] ** 2 + G + Phi
         F1 = -T_tJ[i] * a[0] + Psi1
         F2 = -T_tJ[i] * a[1] + Psi2
-    tau = (T - t) / np.timedelta64(1, 'D') / ACT360
-    tau0 = (t_J[0] - t) / np.timedelta64(1, 'D') / ACT360
+    tau = (T - t) / np.timedelta64(1, 'D') / ACT365
+    tau0 = (t_J[0] - t) / np.timedelta64(1, 'D') / ACT365
     Psi1_0, Psi2_0, Phi0 = affine_transform_2f_scalar(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta,
                                                       theta_bar, tau0, F1, F2)
     A = -1/tau * (G + Phi0)

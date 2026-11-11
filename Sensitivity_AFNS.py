@@ -19,10 +19,10 @@ def sensitivity_fun_AFNS(Large_moves, h_shift, t, t_J, ESTRZY, params_NS, B, fil
     index2 = index1 + h_shift # t+h
 
     #timestep: h, first jumping date: T_1, time to first jumping date: tau_J
-    h = pd.Series( (t[index2].values - surprises_dates.values) / np.timedelta64(1, 'D') / 360,
+    h = pd.Series( (t[index2].values - surprises_dates.values) / np.timedelta64(1, 'D') / 365,
         index=surprises_dates.index,) # h in years
     T1 = surprises_dates.apply(lambda t_0: t_J[t_J > t_0].min()) # for jump date efter the surprise date
-    tau_J = (T1 - surprises_dates) / np.timedelta64(1, 'D') / 360 # T_1 - t in years
+    tau_J = (T1 - surprises_dates) / np.timedelta64(1, 'D') / 365 # T_1 - t in years
 
     # --- calibrated parameters (computed once) ---
     lamda_NS, KP_NS, thetaP_NS, Sigma_NS, Sigma_xi_NS = unpack_params_AFNS(params_NS, ModelType)

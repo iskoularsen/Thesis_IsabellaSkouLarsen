@@ -1,11 +1,44 @@
 import numpy as np
 import pandas as pd
 from Helper_function import Van_loan, unpack_params
+# ---- zero curve built from par OIS quotes (output of the curve code) ----
+curve = pd.ExcelFile("estr_zero_curve.xlsx")
+cols = ["ON", "TN", "1W", "1M", "3M", "6M", "9M",
+        "1Y", "2Y", "3Y", "4Y", "5Y", "6Y", "7Y", "8Y", "9Y", "10Y"]
+Y   = pd.read_excel(curve, sheet_name="Yield",    index_col=0)[cols]   # continuous, days/365
+MAT = pd.read_excel(curve, sheet_name="Maturity", index_col=0)[cols]   # maturity dates
+tenor_years = pd.read_excel(curve, sheet_name="Tau", index_col=0)[cols]
+raw_ECB_meetings = pd.read_excel("data.xlsx", sheet_name="ECB_scheduel")
 
-#importing data from data.xlsx
+# keep dates where every yield exists (should be all of them after ffill)
+valid = Y.notna().all(axis=1)
+Y, MAT , tenor_years = Y[valid], MAT[valid], tenor_years[valid]
+N_mat = Y.shape[1]
+
+# ---- maturity matrix and tau: actual dates, one clock ----
+t = Y.index.to_series()
+
+####### JUMP DATES #######
+t_J = raw_ECB_meetings.iloc[:,1]
+future_jumps = t_J.iloc[-1] + pd.to_timedelta(np.round(np.arange(1, 81) * 365.25 / 8), unit='D')
+t_J = pd.concat([t_J, pd.Series(future_jumps)], ignore_index=True)
+
+####### numpy versions for the loops #######
+t_y_np = t.to_numpy().astype('datetime64[D]')
+matZC_Estr_cali_np = MAT.to_numpy().astype('datetime64[D]')
+t_J_np = t_J.to_numpy().astype('datetime64[D]')
+yEster_cali = Y
+
+
+###############################################
+################### OLD #######################
+###############################################
 
 raw_OISZC = pd.read_excel("data.xlsx", sheet_name="OISZC") #complete dataset no missingvalues
+#moneypolicy forwards
 raw_OISZCMP1 = pd.read_excel("data.xlsx", sheet_name="OISZCMP1")
+
+#ECB metinance period
 raw_ECB_meetings = pd.read_excel("data.xlsx", sheet_name="BCE_meetings")
 
 #getting the relevant columns, ON, TN, 1W, 1M, 3M, 6M, 9M, 1Y, 2Y, 3Y, 4Y, 5Y, 6Y, 7Y, 8Y, 9Y, 10Y

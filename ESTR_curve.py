@@ -32,7 +32,7 @@ def target_holidays(year):
 def bankday_check(d):
     return d.weekday() < 5 and d not in target_holidays(d.year)
 
-d = pd.Timestamp("2025-04-21").date()
+#d = pd.Timestamp("2025-04-21").date()
 #input an arbitrary date, adds one day since payment occur one day efter accrual end. if it is not a bankday, get the
 # next day untill that is a bank day, and return that day
 def return_bankday(d, n):
@@ -89,7 +89,7 @@ def payment_schedule(t, ten):
     return accrual_dates, payment_dates
 
 ############### IMPORTING DATA AND CLEANING ###########
-df = pd.read_excel("ESTR_OIS_data.xlsx", sheet_name="Samlet")
+df = pd.read_excel("ESTR_EONIA_data.xlsx", sheet_name="Samlet")
 df.iloc[:, 1:] = df.iloc[:, 1:] / 100        # rates (all columns except the first) to decimals
 df = df.set_index(df.columns[0])              # first column (the dates) becomes the index
 df.index = pd.to_datetime(df.index)
@@ -97,7 +97,7 @@ df = df.sort_index()
 #onlt target days
 df = df[[bankday_check(ts.date()) for ts in df.index]]
 # lag val for short rate
-df["ESTRON"] = df["ESTRON"].shift(ON_LAG)
+df["ON"] = df["ON"].shift(ON_LAG)
 
 # for missing values we roll forward the last known value
 df = df.replace(0, np.nan)
@@ -105,15 +105,6 @@ df = df.ffill()
 
 #remove oldest row as it has no ESTRON value
 df = df.iloc[1:]
-
-#only theses tenors are used in the curve construction
-df = df[["ESTRON", "EUR Swap (ESTR) 1W", "EUR Swap (ESTR) 1M", "EUR Swap (ESTR) 3M", "EUR Swap (ESTR) 6M",
-         "EUR Swap (ESTR) 9M", "EUR Swap (ESTR) 1Y", "EUR Swap (ESTR) 2Y", "EUR Swap (ESTR) 3Y",
-         "EUR Swap (ESTR) 4Y", "EUR Swap (ESTR) 5Y", "EUR Swap (ESTR) 6Y", "EUR Swap (ESTR) 7Y", "EUR Swap (ESTR) 8Y",
-         "EUR Swap (ESTR) 9Y", "EUR Swap (ESTR) 10Y"]]
-#renaming them
-df.columns = ["ON", "1W", "1M", "3M", "6M", "9M", "1Y", "2Y", "3Y", "4Y", "5Y", "6Y", "7Y", "8Y", "9Y", "10Y"]
-
 ############### CURVE BUILDING ###############
 # interpolation. we know lnP is linear
 # x:point we want to interpolate, knot_days: known knotes, knot_lnP: known lnP at the knots
@@ -177,7 +168,7 @@ def build_curve(t, quotes):
     return knot_days, knot_lnP, segments
 
 
-############### TESTING ###############
+############### ACTUAL BUILD ###############
 res = {name: {} for name in ["Yield", "DF", "Tau", "Maturity", "Payment", "Forward"]}
 for ts, row in df.iterrows():
     t = ts.date()
