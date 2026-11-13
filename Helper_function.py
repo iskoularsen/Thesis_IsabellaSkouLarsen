@@ -49,6 +49,13 @@ def stationary_cov_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta):
     return np.array([[s11, s12],
                       [s12, s22]])
 
+
+####### Converting back to parameters ########
+def to_natural(param):
+    return np.array([np.exp(param[0]), np.exp(param[1]), np.exp(param[2]), param[3]*1e-3, np.exp(param[4]),
+                     np.exp(param[5]), 0.9 * (1 - 2 * np.exp(param[6]) / (1 + np.exp(param[6]))),
+                     np.exp(param[7]), param[8], param[9]])
+
 ### For loading data ###
 def load_inputs_csv(folder='sensitivity_inputs'):
     """Read the CSVs written by export_sensitivity_inputs.py (your Python calibration)."""

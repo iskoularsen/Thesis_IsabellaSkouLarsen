@@ -68,7 +68,8 @@ def StateSpaceModel_3f(param, t, T, t_J):
     omega = np.exp(param[5]) #jumping process
     #a = np.array([1, 0])  # fixed jumping process
     a = (1.0, 0.0)
-    rho = 0.9*(1-2*np.exp(param[6])/(1+np.exp(param[6])))
+    #rho = 0.9*(1-2*np.exp(param[6])/(1+np.exp(param[6])))
+    rho = 0.9* (1 - 2 * np.exp(param[6]) / (1 + np.exp(param[6])))
     sigma = np.exp(param[7]) #std measurement error
 
     if len(param) == 8:
@@ -185,19 +186,6 @@ def neg_loglik(param, t, T, t_J, y):
         return 1e10
     return -loglik
 
-
-#def neg_loglik(param, t, T, t_J, y):
-#    try:
-#        a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param, t, T, t_J)
-#        loglik, *_ = kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int, P_int)
-#    except (np.linalg.LinAlgError, ValueError, FloatingPointError):
-#        return 1e10   # penalize numerically broken parameter regions instead of crashing
-#
-#    if not np.isfinite(loglik):
-#        return 1e10
-#
-#    return -loglik
-
 # start values (note: theta_bar is now 0.2 instead of 0.0002 because of the 1e-3 scaling)
 param = np.array([0.4083, -5.4323, 0.3059, 0.2, -5.7018, -6.1787, 10.8253, -7.5671, 0, 0])
 
@@ -205,31 +193,29 @@ param = np.array([0.4083, -5.4323, 0.3059, 0.2, -5.7018, -6.1787, 10.8253, -7.56
 iteration = [0]
 def show_progress(x):
     iteration[0] += 1
-    print(f"iteration {iteration[0]}: -loglik = {neg_loglik(x, t, T, t_J, y):.4f}")
+    print(f"iteration {iteration[0]}: -loglik = {neg_loglik(x, t_period1, T_period1, t_J, y_period1):.4f}")
+
+#####################################################
+#################### CALIBRATION ####################
+#####################################################
 
 start = time.time()
-result = minimize(
-    neg_loglik,
-    param_hat,
-    args=(t, T, t_J, y),
-    method='L-BFGS-B',
-    callback=show_progress,
-    options={'maxiter': 500}
-)
+result = minimize(neg_loglik,param_hat_whole, args=(t, T, t_J, y), method='L-BFGS-B', callback=show_progress, options={'maxiter': 500})
 end = time.time()
 
 print(f"time: {(end - start) / 60:.1f} min")
 print(result.message)
 print("estimated param:", result.x)
-param_hat = result.x
-param_hat_1 = np.array([ 3.57120097e-01, -5.62220768e+00,  3.37556789e-01,  1.78468179e-01,
-       -5.82695839e+00, -6.95267949e+00,  1.08256756e+01, -7.81514215e+00,
-        4.06485682e-02, -4.42515013e-03])
+param_hat_whole = result.x
+natural_pam_whole  = to_natural(param_hat_whole)
+param_hat_whole = np.array([ 3.95101376e-01, -5.74406434e+00, -7.13305639e-01,  4.40592678e-01,
+       -6.11833760e+00, -6.36050572e+00,  1.08249816e+01, -7.48559381e+00,
+        8.95115284e-03, -2.76314268e-03])
+
 
 #now we have the callibrated estimates, now we want to plot the term structures:
-a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_hat_1, t, T, t_J)
-loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int,
-                                                                                  P_int)
+a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_hat_whole, t, T, t_J)
+loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int,P_int)
 
 export_sensitivity_inputs( result.x, t, t_J, yEster_cali, d, Z, filtered_alpha,
                               out_dir='sensitivity_inputs',
@@ -242,101 +228,216 @@ N_obs, N_mat = y.shape
 yfit_tt = np.full((N_obs, N_mat), np.nan)
 for i in range(N_obs):
     yfit_tt[i, :] = d[:, i] + Z[:, :, i] @ filtered_alpha[:, i]
+rmse_whole = np.sqrt(np.nanmean((y - yfit_tt) ** 2, axis=0)) * 1e4
 
 #--One-step-ahead fit: y_hat_{t|t-1} = d_t + Z_t a_{t|t-1}  (info up to t-1)--
 #innovations are v_t = y_t - d_t - Z_t a_{t|t-1}, so the prediction is y_t - v_t
 yfit_tt1 = y - innovations.T
 
+################ subperiod analysis ###################
+#first period is from the begining to 02-10-2020
+dates = pd.DatetimeIndex(pd.to_datetime(t))
+index1 = dates.searchsorted("2020-10-03")
+T_period1 = T[0:index1,]
+t_period1 = t[0:index1]
+y_period1 = y[0:index1,]
+
+start = time.time()
+result_period1_restr = minimize(neg_loglik,param_period2, args=(t_period1, T_period1, t_J, y_period1), method='L-BFGS-B', callback=show_progress, options={'maxiter': 500})
+end = time.time()
+print(f"time: {(end - start) / 60:.1f} min")
+print(result_period1.message)
+print("estimated param:", result_period1_unrestr.x)
+param_period1_restr = result_period1_restr.x
+natural_pam_p1 = to_natural(param_period1)
+#### this is not correct and needs to be calculated again #####
+param_period1_restr = np.array([-4.38157329e+00, -6.31808990e+00, -4.23042453e-01,  4.53077522e-01,
+       -5.75236848e+00, -6.16403399e+00,  1.08203127e+01, -7.53135144e+00,
+       -4.47489354e-03, -1.69029142e-01])
+param_period1_unrestr = np.array([-0.99135336, -6.26668384,  0.07538037,  0.58040466, -5.51796227,
+       -6.1520615 , 10.8243143 , -7.5443435 ,  0.06876626, -0.03216897])
+param_period1 = np.array([-9.91490118e-01, -6.26666073e+00,  7.54975177e-02,  5.80441962e-01,
+       -5.51789823e+00, -6.15353038e+00,  1.08222220e+01, -7.54432722e+00,
+       -4.80317223e-03, -4.42237120e-02])
+#fitting values to get rsme
+a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_period1_unrestr, t_period1, T_period1, t_J)
+loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y_period1, d, Z, Sigma, b, M, Omega, a_int,P_int)
+N_obs, N_mat = y_period1.shape
+yfit_period1 = np.full((N_obs, N_mat), np.nan)
+for i in range(N_obs):
+    yfit_period1[i, :] = d[:, i] + Z[:, :, i] @ filtered_alpha[:, i]
+rmse_period1_unrestr = np.sqrt(np.nanmean((y_period1 - yfit_period1) ** 2, axis=0)) * 1e4
+
+#second period is from 03-10-2020 and thereafter
+T_period2 = T[index1:,]
+t_period2 = t[index1:]
+y_period2 = y[index1:,]
+start = time.time()
+result_period2 = minimize(neg_loglik,param_hat_whole, args=(t_period2, T_period2, t_J, y_period2), method='L-BFGS-B', callback=show_progress, options={'maxiter': 500})
+end = time.time()
+print(f"time: {(end - start) / 60:.1f} min")
+print(result_period2.message)
+print("estimated param:", result_period2.x)
+param_period2 = result_period2.x
+natural_pam_p2 = to_natural(param_period2)
+param_period2= np.array([ 3.33181423e-01, -5.60983917e+00,  3.08055740e-01,  1.97729313e-01,
+       -5.85408740e+00, -6.85021571e+00,  1.08251439e+01, -7.79659023e+00,
+        5.97176572e-02, -2.41018702e-03])
+#fitting values to get rsme
+a_int_2, P_int_2, d_2, Z_2, Sigma_2, b_2, M_2, Omega_2 = StateSpaceModel_3f(param_period2, t_period2, T_period2, t_J)
+loglik_2, filtered_alpha_2, filtered_P_2, innovations_2, innov_cov_2 = kalman_filter_loglik(y_period2, d_2, Z_2, Sigma_2, b_2, M_2, Omega_2, a_int_2,P_int_2)
+N_obs, N_mat = y_period2.shape
+yfit_period2 = np.full((N_obs, N_mat), np.nan)
+for i in range(N_obs):
+    yfit_period2[i, :] = d_2[:, i] + Z_2[:, :, i] @ filtered_alpha_2[:, i]
+rmse_period2 = np.sqrt(np.nanmean((y_period2 - yfit_period2) ** 2, axis=0)) * 1e4
 
 ####### Columns of y for the target maturities #######
-col_idx = [0, 1, 2, 3]   # 1M, 1Y, 3Y, 10Y in the order of ESTRZY
+col_idx = [8, 9, 10, 11]   # 1M, 1Y, 3Y, 10Y in the order of ESTRZY
 labels = ['ON', 'TN', '1W', '1M']
 print("Columns used:", [yEster_cali.columns[j] for j in col_idx])
-print("Tenor (years, ACT/360) on first date:", np.round(mat_Estr_cali.iloc[0, col_idx].to_numpy(), 3))
+print("Tenor (years, ACT/360) on first date:", np.round(tenor_years.iloc[0,0:4], 3))
 
-#-----plot-------
-
-#to seee timing dates:
+########## PLOTS ############
+# ---- plotting the fittet values y againt the observed y -----
 import matplotlib.dates as mdates
+import seaborn as sns
 
-# Filter 2022
-df = pd.DataFrame({
-    'Date': t_y.to_numpy(),
-    'y_ON': np.asarray(y)[:, 0],
-    'yfit_ON': yfit_tt[:, 0],
-})
-df22 = df[(df['Date'] >= '2022-08-01') & (df['Date'] <= '2022-12-31')]
-tJ22 = t_J[(t_J >= '2022-08-01') & (t_J <= '2022-12-31')]
+sns.set_style("darkgrid")
+colors = sns.color_palette()
+dates = pd.to_datetime(t.ravel())
+col_idx = [0, 16]      # ON, 10Y
+labels = ["ON", "10Y"]
+fig, axes = plt.subplots(2, 1, figsize=(14, 5), sharex=True)
+for ax, j, lab in zip(axes, col_idx, labels):
+    ax.plot(dates, y[:, j], color=colors[3], linewidth=1, label=r"$y_t$")
+    ax.plot(dates, yfit_tt[:, j], color=colors[0], linewidth=1, label=r"$\hat{y}_{t|t}$")
+    ax.text(0.01, 0.92, lab, transform=ax.transAxes,
+            fontsize=13, va="top", ha="left")
 
-fig, ax = plt.subplots(figsize=(20, 6))
-ax.plot(df22['Date'], df22['y_ON'], marker='.', label='Observed ON yield')
-ax.plot(df22['Date'], df22['yfit_ON'], marker='.', label='Filtered ON yield')
-for d_ in tJ22:
-    ax.axvline(d_, color='red', ls='--')
+axes[0].legend(loc="upper right", fontsize=12, frameon=False)
+axes[-1].xaxis.set_major_locator(mdates.YearLocator())
+axes[-1].xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+fig.subplots_adjust(hspace=0.08)
+plt.show()
 
-ax.xaxis.set_major_locator(mdates.DayLocator())
-ax.xaxis.set_major_formatter(mdates.DateFormatter('%d-%m'))
-plt.xticks(rotation=90, fontsize=8)
-ax.grid(alpha=0.3)
-ax.legend()
-plt.tight_layout()
+# ---- plotting the filtered state across time ----
+sns.set_style("darkgrid")
+colors = sns.color_palette()
+dates = t.ravel()
+fig, ax = plt.subplots(figsize=(14, 3.5))
+ax.plot(dates, filtered_alpha[0, :], color=colors[0], linewidth=1)
+ax.axhline(0, color="grey", linestyle="--", linewidth=0.8)
+ax.text(0.01, 0.92, r"$r_t$", transform=ax.transAxes,fontsize=14, va="top", ha="left")
+ax.xaxis.set_major_locator(mdates.YearLocator())
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+plt.show()
+
+#together
+sns.set_style("darkgrid")
+colors = sns.color_palette()
+dates = t.ravel()
+
+fig, axes = plt.subplots(2, 1, figsize=(14, 5), sharex=True)
+axes[0].plot(dates,  filtered_alpha[0, :], color=colors[0], linewidth=1, label=r"$\xi_t$")
+axes[0].plot(dates, filtered_alpha[1, :], color=colors[3], linewidth=1, label=r"$\theta_t$")
+axes[0].legend(loc="upper left", fontsize=12, frameon=False)
+axes[1].plot(dates, filtered_alpha[2, :], color=colors[0], linewidth=1)
+axes[1].text(0.01, 0.92, r"$r_t$", transform=axes[1].transAxes,fontsize=13, va="top", ha="left")
+axes[-1].xaxis.set_major_locator(mdates.YearLocator())
+axes[-1].xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+fig.subplots_adjust(hspace=0.08)
+plt.show()
+
+##----subperiod---
+dates = t_period2.ravel()
+fig, ax = plt.subplots(figsize=(14, 3.5))
+ax.plot(dates, filtered_alpha_2[2, :], linewidth=1)
+ax.xaxis.set_major_locator(mdates.YearLocator())
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+ax.set_title("Filtered state 1")
 plt.show()
 
 
+#####################################################
+################## IN-OUT OF SAMPLE #################
+#####################################################
+#using up to 2024 of the data we calibrate the model
+dates = pd.DatetimeIndex(pd.to_datetime(t))
+index_IO = dates.searchsorted("2024-01-01")
+T_period_IO = T[0:index_IO,]
+t_period_IO = t[0:index_IO]
+y_period_IO = y[0:index_IO,]
+start = time.time()
+result_period_IO = minimize(neg_loglik,param_hat_whole, args=(t_period_IO, T_period_IO, t_J, y_period_IO), method='L-BFGS-B', callback=show_progress, options={'maxiter': 500})
+end = time.time()
+print(f"time: {(end - start) / 60:.1f} min")
+print(result_period_IO.message)
+print("estimated param:", result_period_IO.x)
+param_periodIQ = result_period_IO.x
+param_periodIQ = np.array([ 2.90348798e-01, -5.82123265e+00, -6.24157434e-01,  4.78811937e-01,
+       -5.99270611e+00, -6.35153288e+00,  1.08250234e+01, -7.46661947e+00,
+        1.05274227e-02, -3.39619535e-03])
 
-yfit_on = pd.Series(yfit_tt[:,0], index=t_y.values)
-yfit22 = yfit_on[(yfit_on.index >= '2022-08-01') & (yfit_on.index <= '2022-12-31')]
+#not using this we fit the whole period
+a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_periodIQ, t, T, t_J)
+loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int,P_int)
+N_obs, N_mat = y.shape
+yfit_IO = np.full((N_obs, N_mat), np.nan)
+for i in range(N_obs):
+    yfit_IO[i, :] = d[:, i] + Z[:, :, i] @ filtered_alpha[:, i]
+rmse_IN = np.sqrt(np.nanmean((y[0:index_IO,] - yfit_IO[0:index_IO,]) ** 2, axis=0)) * 1e4
+rmse_OUT = np.sqrt(np.nanmean((y[index_IO:,] - yfit_IO[index_IO:,]) ** 2, axis=0)) * 1e4
 
-fig, ax = plt.subplots(figsize=(30, 6))
-ax.plot(df22['Date'], df22['EURESTROISZCONPOINTZEROYIELD'], marker='.', label='ON yield')
-ax.plot(yfit22.index, yfit22.values, marker='.', label='Filtered ON yield')
-for d in tJ22:
-    ax.axvline(d, color='red', ls='--')
-ax.xaxis.set_major_locator(mdates.DayLocator())
-ax.xaxis.set_major_formatter(mdates.DateFormatter('%d-%m'))
-plt.xticks(rotation=90, fontsize=6)
-ax.grid(alpha=0.3)
-ax.legend()
-plt.tight_layout()
-plt.show()
+#plotting RMSE across time
+rmse_IO = np.sqrt(np.nanmean((y - yfit_IO) ** 2, axis=1)) * 1e4
 
-
-# ---- other plot -----
+import seaborn as sns
 import matplotlib.pyplot as plt
-dates = pd.to_datetime(t)
-fig, axes = plt.subplots(2, 2, figsize=(12, 8), sharex=True)
-for ax, j, lab in zip(axes.flat, col_idx, labels):
-    ax.plot(dates, y[:, j], 'k-', lw=1.0, label='Observed')
-    ax.plot(dates, yfit_tt[:, j], 'b-', lw=1.0, label=r'Filtered fit $Z_t a_{t|t} + d_t$')
-  #  ax.plot(dates, yfit_tt1[:, j], 'r--', lw=0.8, label=r'One-step-ahead $Z_t a_{t|t-1} + d_t$')
-    ax.set_title(lab)
-    ax.grid(True, alpha=0.3)
-axes[0, 0].legend(loc='best', fontsize=8)
-fig.tight_layout()
+import matplotlib.dates as mdates
+sns.set_style("darkgrid")
+colors = sns.color_palette()
+dates = pd.to_datetime(t.ravel())
+
+fig, ax = plt.subplots(figsize=(14, 2.5))
+for rmse, c, lab in [(rmse_IO, colors[0], "Model"), (rmse_IO_AFNS, colors[3], "Benchmark")]:
+    ax.plot(dates[3511:index_IO], rmse[3511:index_IO], color=c, linewidth=1, label=lab)
+    ax.plot(dates[index_IO - 1:], rmse[index_IO - 1:], color=c, linewidth=1, alpha=0.4)
+
+ax.axvline(dates[index_IO], color="grey", linestyle="--", linewidth=0.8)
+ax.text(0.01, 0.88, "RMSE (bp)", transform=ax.transAxes, fontsize=13, va="top", ha="left")
+ax.legend(loc="upper right", fontsize=11, frameon=False)
+ax.xaxis.set_major_locator(mdates.YearLocator())
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
 plt.show()
 
-rmse_tt = np.sqrt(np.nanmean((y - yfit_tt) ** 2, axis=0)) * 1e4
-rmse_tt1 = np.sqrt(np.nanmean((y - yfit_tt1) ** 2, axis=0)) * 1e4
+#Plotting RMSE across tenors
+cols = ["ON", "TN", "1W", "1M", "3M", "6M", "9M",
+        "1Y", "2Y", "3Y", "4Y", "5Y", "6Y", "7Y", "8Y", "9Y", "10Y"]
+x = np.arange(len(cols))
+sns.set_style("whitegrid")
+fig, axes = plt.subplots(1, 2, figsize=(14, 2.5), sharey=True)
+for ax, rmse, rmse_bm,  title in zip(axes, [rmse_IN, rmse_OUT],[rmse_IN_AFNS, rmse_OU_AFNS], ["In-sample", "Out-of-sample"]):
+    ax.plot(x, rmse, "o-", color=colors[0], linewidth=1, markersize=4, label="Model")
+    ax.plot(x, rmse_bm, "o-", color=colors[3], linewidth=1, markersize=4, label="Benchmark")
+    ax.set_xticks(x)
+    ax.set_xticklabels(cols, fontsize=8)
+    ax.text(0.01, 0.88, title, transform=ax.transAxes,
+            fontsize=12, va="top", ha="left")
+axes[0].set_ylabel("RMSE (bp)")
+axes[1].legend(loc="upper right", fontsize=11, frameon=False)
+fig.subplots_adjust(wspace=0.05)
+plt.show()
+
+
+####old
+rmse_tt = np.sqrt(np.nanmean((y - yfit_tt1) ** 2, axis=0)) * 1e4
 for j, lab in zip(col_idx, labels):
     print(f"{lab}: RMSE filtered = {rmse_tt[j]:.2f} bp, RMSE one-step-ahead = {rmse_tt1[j]:.2f} bp")
 
 
 
 # Save everything the 3F sensitivity calculation needs to CSV files.
-""""
-Files written (all in out_dir):
-    params.csv          name,value   (constrained parameters, same transforms as StateSpaceModel_3f)
-    states.csv          Date, xi, theta, J            filtered state a_{t|t}  (= MATLAB State)
-    yields.csv          Date, 17 maturities           observed Ester zero yields (decimal)
-    d.csv               Date, 17 maturities           measurement intercept d_t
-    Z_xi.csv            Date, 17 maturities           loading on xi
-    Z_theta.csv         Date, 17 maturities           loading on theta
-    Z_J.csv             Date, 17 maturities           loading on the jump state
-    jump_dates.csv      Date                          t_J
-    ois_mp1.csv         Date, mid                     (only if OISZCMP1 is given)
-    ecb_meetings.csv    Date                          (only if BCE_meetings is given)
-"""
-
 import os
 def constrained_params(param):
     """Same transformation as in StateSpaceModel_3f."""
@@ -353,8 +454,6 @@ def constrained_params(param):
         lambda_theta=param[9] if len(param) > 9 else 0.0,
     )
     return {k: float(v) for k, v in p.items()}
-
-
 def export_sensitivity_inputs(param_hat, t, t_J, yEster_cali, d, Z, filtered_alpha,
                               out_dir='sensitivity_inputs', OISZCMP1=None, BCE_meetings=None):
     os.makedirs(out_dir, exist_ok=True)
@@ -438,7 +537,7 @@ result_2 = minimize(
     neg_loglik,
     param,
     args=(t, T, t_J, y),
-    method='Nelder-Mead',  # derivative-free — robust to the occasional blow-up region
+    method='Nelder-Mead',
      options={'maxiter': 1500, 'xatol': 1e-8, 'fatol': 1e-6, 'disp': True})
 end = time.time()
 
@@ -510,6 +609,12 @@ def StateSpaceModel_3f(param, t, T, t_J):
     P_int[2, 2] = omega ** 2
     return a_int, P_int, d, Z, Sigma, b, M, Omega
 param = np.array([0.4083, -5.4323, 0.3059, 0.2, -5.7018, -6.1787, 10.8253, -7.5671, 0, 0])
+
+
+#from old calibration with period 2019-2025
+param_start = np.array([ 3.57120097e-01, -5.62220768e+00,  3.37556789e-01,  1.78468179e-01,
+       -5.82695839e+00, -6.95267949e+00,  1.08256756e+01, -7.81514215e+00,
+        4.06485682e-02, -4.42515013e-03])
 
 # prints progress after each iteration so you can see it is working
 iteration = [0]
