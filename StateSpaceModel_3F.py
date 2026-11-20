@@ -33,7 +33,7 @@ import pandas as pd
 #--Transition Equation--
 # \alpha_{i+1} = b_i + M_i \alpha_i + Omega_i \epsilon_i
 ##########################
-
+param = np.array([ 0.41184471507220344, ])
 # setting start values
 param= np.array([0.4083, -5.4323, 0.3059, 0.2,  -5.7018, -6.1787,  10.8253, -7.5671, 0, 0])
 #T = matZC_Estr_cali #get from Calibration file
@@ -187,20 +187,20 @@ def neg_loglik(param, t, T, t_J, y):
     return -loglik
 
 # start values (note: theta_bar is now 0.2 instead of 0.0002 because of the 1e-3 scaling)
-param = np.array([0.4083, -5.4323, 0.3059, 0.2, -5.7018, -6.1787, 10.8253, -7.5671, 0, 0])
+param0 = np.array([0.4083, -5.4323, 0.3059, 0.2, -5.7018, -6.1787, 10.8253, -7.5671, 0, 0])
 
 # prints progress after each iteration so you can see it is working
 iteration = [0]
 def show_progress(x):
     iteration[0] += 1
-    print(f"iteration {iteration[0]}: -loglik = {neg_loglik(x, t_period1, T_period1, t_J, y_period1):.4f}")
+    print(f"iteration {iteration[0]}: -loglik = {neg_loglik(x, t_y_np, matZC_Estr_cali_np, t_J_np, yEster_cali.to_numpy()):.4f}")
 
 #####################################################
 #################### CALIBRATION ####################
 #####################################################
 
 start = time.time()
-result = minimize(neg_loglik,param_hat_whole, args=(t, T, t_J, y), method='L-BFGS-B', callback=show_progress, options={'maxiter': 500})
+result= minimize(neg_loglik,params_by_end[last], args=(t, T, t_J, y), method='L-BFGS-B', callback=show_progress, options={'maxiter': 500})
 end = time.time()
 
 print(f"time: {(end - start) / 60:.1f} min")
@@ -208,19 +208,56 @@ print(result.message)
 print("estimated param:", result.x)
 param_hat_whole = result.x
 natural_pam_whole  = to_natural(param_hat_whole)
-param_hat_whole = np.array([ 3.95101376e-01, -5.74406434e+00, -7.13305639e-01,  4.40592678e-01,
+param_hat_whole = np.array([-0.80611067 ,-6.17217923 , 0.45352228 , 0.46072414, -4.77453381, -6.31261198,
+ 10.82185984, -7.48965285 , 0.08507652 ,-0.35124194])
+param_hat_whole_old = np.array([ 3.95101376e-01, -5.74406434e+00, -7.13305639e-01,  4.40592678e-01,
        -6.11833760e+00, -6.36050572e+00,  1.08249816e+01, -7.48559381e+00,
         8.95115284e-03, -2.76314268e-03])
+param_hat_whole_nolag =result_nolag.x
 
+##### getting standard errors ########
+import numdifftools as nd
+
+args = (t, T, t_J, y)
+p_hat = result.x.copy()                       # raw (optimiser) parameters
+free = [i for i in range(len(p_hat)) if i != 6]   # leave out rho (index 6)
+def f_free(q):
+    p = p_hat.copy(); p[free] = q
+    return neg_loglik(p, *args)
+q_hat = p_hat[free]
+step = 1e-4 * np.maximum(np.abs(q_hat), 1e-2)
+H = nd.Hessian(f_free, step=step)(q_hat)
+print("eigenvalues:", np.linalg.eigvalsh(H))   # should all be > 0
+cov_raw = np.linalg.inv(H)
+se_raw = np.sqrt(np.diag(cov_raw))
+# --- delta method: diagonal Jacobian of to_natural ---
+def dnatural(p):
+    s = np.exp(p[6]) / (1 + np.exp(p[6]))
+    return np.array([np.exp(p[0]), np.exp(p[1]), np.exp(p[2]), 1e-3, np.exp(p[4]),
+                     np.exp(p[5]), -1.8 * s * (1 - s), np.exp(p[7]), 1.0, 1.0])
+
+nat_hat = to_natural(p_hat)
+J = dnatural(p_hat)[free]
+se_nat = np.abs(J) * se_raw
+# --- 95% CI: build in raw space, then transform the endpoints ---
+lo_raw, hi_raw = q_hat - 1.96 * se_raw, q_hat + 1.96 * se_raw
+p_lo, p_hi = p_hat.copy(), p_hat.copy()
+p_lo[free], p_hi[free] = lo_raw, hi_raw
+ci_lo, ci_hi = to_natural(p_lo)[free], to_natural(p_hi)[free]   # all monotone increasing (rho excluded)
+names = ["kappa_xi", "sigma_xi", "kappa_theta" ,"Theta bar ", "sigma_theta", "omega", "rho", "sigma", "lambda_xi", "lambda_theta"]
+# put your names here in the order of to_natural; p3 is the one scaled by 1e-3 (presumably theta_bar)
+tab = pd.DataFrame({"estimate": nat_hat[free], "se": se_nat,
+                    "ci_low": ci_lo, "ci_high": ci_hi}, index=[names[i] for i in free])
+print(tab)
+
+##############
 
 #now we have the callibrated estimates, now we want to plot the term structures:
 a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_hat_whole, t, T, t_J)
 loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int,P_int)
 
-export_sensitivity_inputs( result.x, t, t_J, yEster_cali, d, Z, filtered_alpha,
-                              out_dir='sensitivity_inputs',
-                              OISZCMP1=raw_OISZCMP1,          # optional: Series/DataFrame of the OIS over next MP
-                              BCE_meetings=raw_ECB_meetings)  # optional: ECB meeting dates
+export_sensitivity_inputs( param_hat_whole, t, t_J, y, d, Z, filtered_alpha,
+                              out_dir='sensitivity_inputs')
 
 # --Filtered fit: y_hat_{t|t} = d_t + Z_t a_{t|t}  (info up to and including t)--
 #y = yEster_cali.to_numpy() #from calibration
@@ -234,6 +271,32 @@ rmse_whole = np.sqrt(np.nanmean((y - yfit_tt) ** 2, axis=0)) * 1e4
 #innovations are v_t = y_t - d_t - Z_t a_{t|t-1}, so the prediction is y_t - v_t
 yfit_tt1 = y - innovations.T
 
+########## exploratory ########
+# forecast subperiod analysis
+param_period_fc =
+dates = pd.DatetimeIndex(pd.to_datetime(t))
+index1 = dates.searchsorted("2026-01-05")
+T_period_fc = T[:index1,]
+t_period1_fc = t[:index1]
+y_period1_fc = y[:index1,]
+start = time.time()
+result_period_fc = minimize(neg_loglik,param_hat_whole, args=(t_period1_fc, T_period_fc, t_J, y_period1_fc), method='L-BFGS-B', options={'maxiter': 500})
+end = time.time()
+print(result_period_fc.x)
+print(f"time: {(end - start) / 60:.1f} min")
+print(time.message)
+print("estimated param:", time.x)
+param_period_fc = result_period_fc.x
+
+last = window_ends[-1]
+train = slice(0, last + 1)
+args = (t, T, t_J, y)
+
+nll_old = neg_loglik(params_by_end[last], *args)   # from the warm-start chain
+nll_new = neg_loglik(param_hat_whole, *args)            # from the full-sample start
+print(f"old: {-nll_old:.1f}   new: {-nll_new:.1f}   improvement: {nll_old - nll_new:.1f}")
+########## exploratory ########
+
 ################ subperiod analysis ###################
 #first period is from the begining to 02-10-2020
 dates = pd.DatetimeIndex(pd.to_datetime(t))
@@ -243,24 +306,28 @@ t_period1 = t[0:index1]
 y_period1 = y[0:index1,]
 
 start = time.time()
-result_period1_restr = minimize(neg_loglik,param_period2, args=(t_period1, T_period1, t_J, y_period1), method='L-BFGS-B', callback=show_progress, options={'maxiter': 500})
+result_period1 = minimize(neg_loglik,param_period1, args=(t_period1, T_period1, t_J, y_period1), method='L-BFGS-B', callback=show_progress, options={'maxiter': 500})
 end = time.time()
 print(f"time: {(end - start) / 60:.1f} min")
 print(result_period1.message)
-print("estimated param:", result_period1_unrestr.x)
-param_period1_restr = result_period1_restr.x
+print("estimated param:", result_period1.x)
+param_period1= result_period1.x
 natural_pam_p1 = to_natural(param_period1)
-#### this is not correct and needs to be calculated again #####
+
+#first test starting with period 2 parameters likelihood: -586301
+res = nparray([-4.12705781e-01, -6.36858106e+00, -4.12339975e-01,  4.35952640e-01,
+       -5.77358484e+00, -6.30675480e+00,  1.08250534e+01, -7.53151591e+00,
+        5.77631705e-02, -5.75610646e-03])
+
+
 param_period1_restr = np.array([-4.38157329e+00, -6.31808990e+00, -4.23042453e-01,  4.53077522e-01,
        -5.75236848e+00, -6.16403399e+00,  1.08203127e+01, -7.53135144e+00,
        -4.47489354e-03, -1.69029142e-01])
-param_period1_unrestr = np.array([-0.99135336, -6.26668384,  0.07538037,  0.58040466, -5.51796227,
-       -6.1520615 , 10.8243143 , -7.5443435 ,  0.06876626, -0.03216897])
-param_period1 = np.array([-9.91490118e-01, -6.26666073e+00,  7.54975177e-02,  5.80441962e-01,
-       -5.51789823e+00, -6.15353038e+00,  1.08222220e+01, -7.54432722e+00,
-       -4.80317223e-03, -4.42237120e-02])
+param_period1 = np.array([-9.84907166e-01, -6.25976270e+00,  7.61728607e-02,  5.80110307e-01,
+       -5.51363569e+00, -6.15372667e+00,  1.08222412e+01, -7.54573062e+00,
+       -5.38309109e-03, -4.60647450e-02])
 #fitting values to get rsme
-a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_period1_unrestr, t_period1, T_period1, t_J)
+a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_period1, t_period1, T_period1, t_J)
 loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y_period1, d, Z, Sigma, b, M, Omega, a_int,P_int)
 N_obs, N_mat = y_period1.shape
 yfit_period1 = np.full((N_obs, N_mat), np.nan)
@@ -302,16 +369,16 @@ print("Tenor (years, ACT/360) on first date:", np.round(tenor_years.iloc[0,0:4],
 # ---- plotting the fittet values y againt the observed y -----
 import matplotlib.dates as mdates
 import seaborn as sns
-
-sns.set_style("darkgrid")
+#4000
+sns.set_style("whitegrid")
 colors = sns.color_palette()
 dates = pd.to_datetime(t.ravel())
 col_idx = [0, 16]      # ON, 10Y
 labels = ["ON", "10Y"]
 fig, axes = plt.subplots(2, 1, figsize=(14, 5), sharex=True)
 for ax, j, lab in zip(axes, col_idx, labels):
-    ax.plot(dates, y[:, j], color=colors[3], linewidth=1, label=r"$y_t$")
-    ax.plot(dates, yfit_tt[:, j], color=colors[0], linewidth=1, label=r"$\hat{y}_{t|t}$")
+    ax.plot(dates[:], y[:, j], color=colors[3], linewidth=1, label=r"$y_t$")
+    ax.plot(dates[:], yfit_tt[:, j], color=colors[0], linewidth=1, label=r"$\hat{y}_{t|t}$")
     ax.text(0.01, 0.92, lab, transform=ax.transAxes,
             fontsize=13, va="top", ha="left")
 
@@ -326,7 +393,7 @@ sns.set_style("darkgrid")
 colors = sns.color_palette()
 dates = t.ravel()
 fig, ax = plt.subplots(figsize=(14, 3.5))
-ax.plot(dates, filtered_alpha[0, :], color=colors[0], linewidth=1)
+ax.plot(dates, filtered_alpha[2, :], color=colors[0], linewidth=1)
 ax.axhline(0, color="grey", linestyle="--", linewidth=0.8)
 ax.text(0.01, 0.92, r"$r_t$", transform=ax.transAxes,fontsize=14, va="top", ha="left")
 ax.xaxis.set_major_locator(mdates.YearLocator())
@@ -334,7 +401,7 @@ ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
 plt.show()
 
 #together
-sns.set_style("darkgrid")
+sns.set_style("whitegrid")
 colors = sns.color_palette()
 dates = t.ravel()
 
@@ -369,15 +436,17 @@ T_period_IO = T[0:index_IO,]
 t_period_IO = t[0:index_IO]
 y_period_IO = y[0:index_IO,]
 start = time.time()
-result_period_IO = minimize(neg_loglik,param_hat_whole, args=(t_period_IO, T_period_IO, t_J, y_period_IO), method='L-BFGS-B', callback=show_progress, options={'maxiter': 500})
+result_period_IO = minimize(neg_loglik,param_hat_whole, args=(t_period_IO, T_period_IO, t_J, y_period_IO), method='L-BFGS-B', options={'maxiter': 500})
 end = time.time()
 print(f"time: {(end - start) / 60:.1f} min")
 print(result_period_IO.message)
 print("estimated param:", result_period_IO.x)
 param_periodIQ = result_period_IO.x
-param_periodIQ = np.array([ 2.90348798e-01, -5.82123265e+00, -6.24157434e-01,  4.78811937e-01,
-       -5.99270611e+00, -6.35153288e+00,  1.08250234e+01, -7.46661947e+00,
-        1.05274227e-02, -3.39619535e-03])
+param_periodIQ = np.array([-0.75541171, -6.13163082,  0.39182903,  0.50820195, -4.7475926 ,
+       -6.32158518, 10.82176831, -7.47360486,  0.08606187, -0.34673265])
+param_periodIQ_old = np.array([ 3.17564390e-01, -5.78845189e+00, -6.39621204e-01,  4.79853818e-01,
+       -6.00239996e+00, -6.35885007e+00,  1.08248450e+01, -7.47469872e+00,
+        1.20062688e-02, -4.04833597e-03])
 
 #not using this we fit the whole period
 a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_periodIQ, t, T, t_J)
@@ -395,12 +464,15 @@ rmse_IO = np.sqrt(np.nanmean((y - yfit_IO) ** 2, axis=1)) * 1e4
 import seaborn as sns
 import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
-sns.set_style("darkgrid")
+sns.set_style("whitegrid")
 colors = sns.color_palette()
 dates = pd.to_datetime(t.ravel())
+pal = sns.color_palette("Paired")                   # dark red
+c_ind = pal[2]
 
 fig, ax = plt.subplots(figsize=(14, 2.5))
-for rmse, c, lab in [(rmse_IO, colors[0], "Model"), (rmse_IO_AFNS, colors[3], "Benchmark")]:
+for rmse, c, lab in [(rmse_IO, colors[0], "Model"), (rmse_IO_AFNS, c_ind, "Benchmark")]:
+#for rmse, c, lab in [(rmse_IO, colors[0], "Model")]:
     ax.plot(dates[3511:index_IO], rmse[3511:index_IO], color=c, linewidth=1, label=lab)
     ax.plot(dates[index_IO - 1:], rmse[index_IO - 1:], color=c, linewidth=1, alpha=0.4)
 
@@ -419,7 +491,7 @@ sns.set_style("whitegrid")
 fig, axes = plt.subplots(1, 2, figsize=(14, 2.5), sharey=True)
 for ax, rmse, rmse_bm,  title in zip(axes, [rmse_IN, rmse_OUT],[rmse_IN_AFNS, rmse_OU_AFNS], ["In-sample", "Out-of-sample"]):
     ax.plot(x, rmse, "o-", color=colors[0], linewidth=1, markersize=4, label="Model")
-    ax.plot(x, rmse_bm, "o-", color=colors[3], linewidth=1, markersize=4, label="Benchmark")
+    ax.plot(x, rmse_bm, "o-", color=c_ind, linewidth=1, markersize=4, label="Benchmark")
     ax.set_xticks(x)
     ax.set_xticklabels(cols, fontsize=8)
     ax.text(0.01, 0.88, title, transform=ax.transAxes,
@@ -429,7 +501,121 @@ axes[1].legend(loc="upper right", fontsize=11, frameon=False)
 fig.subplots_adjust(wspace=0.05)
 plt.show()
 
+####### event day analysis ######
+def event_rmse(err, meeting_dates, k_min=-5, k_max=10):
+    """RMSE of residuals in event time around ECB meetings (bp)."""
+    err = err.sort_index()
+    dates = err.index
+    blocks = []
+    for m in pd.to_datetime(meeting_dates):
+        i0 = dates.searchsorted(m)                      # meeting day (or next available date)
+        if i0 >= len(dates) or dates[i0] != m:
+            continue                                    # skip meetings not in the sample
+        idx = np.arange(i0 + k_min, i0 + k_max + 1)
+        idx = idx[(idx >= 0) & (idx < len(dates))]
+        b = err.iloc[idx].copy()
+        b["k"] = idx - i0                               # event day relative to the meeting
+        b["meeting"] = m
+        blocks.append(b)
+    ev = pd.concat(blocks)
+    sq = ev.drop(columns="meeting").set_index("k") ** 2
 
+    by_k_tenor = sq.groupby(level=0).mean() ** 0.5 * 1e4             # rows k, columns tenors
+    by_k = sq.groupby(level=0).mean().mean(axis=1) ** 0.5 * 1e4      # per k, across tenors
+    by_tenor = sq.mean() ** 0.5 * 1e4                                # per tenor, across k
+    total = np.sqrt(np.nanmean(sq.values)) * 1e4                     # overall
+    return by_k_tenor, by_k, by_tenor, total, ev
+
+# residuals: y - y_hat for each model, on the same dates and tenors
+err_model = y - yfit_IO
+err_afns  = y - yfit_IO_AFNS
+
+tenors = ["ON", "TN", "1W", "1M", "3M", "6M", "9M", "1Y", "2Y", "3Y",
+          "4Y", "5Y", "6Y", "7Y", "8Y", "9Y", "10Y"]
+
+err_m_df = pd.DataFrame(err_model[index1:index_IO, :],
+                        index=dates[index1:index_IO], columns=tenors)
+err_a_df = pd.DataFrame(err_afns[index1:index_IO, :],
+                        index=dates[index1:index_IO], columns=tenors)
+
+meeting_dates = raw_ECB_meetings.iloc[:,0]
+kt_m, k_m, ten_m, tot_m, ev_m = event_rmse(err_m_df, meeting_dates)
+kt_a, k_a, ten_a, tot_a, ev_a = event_rmse(err_a_df, meeting_dates)
+print(pd.DataFrame({"Model": k_m, "AFNS": k_a}).round(1))
+print(pd.DataFrame({"Model": ten_m, "AFNS": ten_a}).round(1))
+print(f"Overall: model {tot_m:.1f} bp, AFNS {tot_a:.1f} bp")
+ten_sel = ["ON", "1W", "3M", "1Y", "2Y", "10Y"]
+days = list(range(-2, 7))
+tab = pd.concat({"Model": kt_m.loc[days, ten_sel],
+                 "AFNS":  kt_a.loc[days, ten_sel]}, axis=1).round(1)
+print(tab)
+
+############ period 1 test ##############
+a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_period1, t, T, t_J)
+loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int,P_int)
+N_obs, N_mat = y.shape
+yfit_IO_p1 = np.full((N_obs, N_mat), np.nan)
+for i in range(N_obs):
+    yfit_IO_p1[i, :] = d[:, i] + Z[:, :, i] @ filtered_alpha[:, i]
+rmse_IN_p1 = np.sqrt(np.nanmean((y[0:index1,] - yfit_IO_p1[0:index1,]) ** 2, axis=0)) * 1e4
+rmse_OUT_p1 = np.sqrt(np.nanmean((y[index1:,] - yfit_IO_p1[index1:,]) ** 2, axis=0)) * 1e4
+
+#plotting RMSE across time
+rmse_IO_p1 = np.sqrt(np.nanmean((y - yfit_IO_p1) ** 2, axis=1)) * 1e4
+sns.set_style("darkgrid")
+colors = sns.color_palette()
+dates = pd.to_datetime(t.ravel())
+
+fig, ax = plt.subplots(figsize=(14, 2.5))
+for rmse, c, lab in [(rmse_IO_p1, colors[0], "Model"), (rmse_IO_AFNS_p1, colors[3], "Benchmark")]:
+    ax.plot(dates[3200:index1], rmse[3200:index1], color=c, linewidth=1, label=lab)
+    ax.plot(dates[index1 - 1:], rmse[index1 - 1:], color=c, linewidth=1, alpha=0.4)
+
+ax.axvline(dates[index1], color="grey", linestyle="--", linewidth=0.8)
+ax.text(0.01, 0.88, "RMSE (bp)", transform=ax.transAxes, fontsize=13, va="top", ha="left")
+ax.legend(loc="upper right", fontsize=11, frameon=False)
+ax.xaxis.set_major_locator(mdates.YearLocator())
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+plt.show()
+
+
+###### sesitivity analysis #######
+dates = pd.DatetimeIndex(pd.to_datetime(t))
+index_sens = dates.searchsorted("2019-11-07")
+T_sens = T[index_sens:,]
+t_sens = t[index_sens:]
+y_sens= y[index_sens:,]
+start = time.time()
+result_sens = minimize(neg_loglik,param_period2, args=(t_sens, T_sens, t_J, y_sens), method='L-BFGS-B', options={'maxiter': 500})
+end = time.time()
+print(f"time: {(end - start) / 60:.1f} min")
+print(result_sens.message)
+print("estimated param:", result_sens.x)
+param = np.array([ 3.41738582e-01, -5.66647872e+00 , 3.20993273e-01 , 1.88660040e-01,
+ -5.91625031e+00, -6.95345526e+00,  1.08253604e+01, -7.91425493e+00,
+  1.00649240e-01 ,-5.71844570e-03])
+a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param, t_sens, T_sens, t_J)
+loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y_sens, d, Z, Sigma, b, M, Omega, a_int,P_int)
+
+def param_to_series(param):
+    p = np.asarray(param, float)
+    vals = {
+        "k_xi":         np.exp(p[0]),
+        "sig_xi":       np.exp(p[1]),
+        "k_theta":      np.exp(p[2]),
+        "theta_bar":    p[3] * 1e-3,
+        "sig_theta":    np.exp(p[4]),
+        "omega":        np.exp(p[5]),
+        "rho":          0.9 * (1 - 2 * np.exp(p[6]) / (1 + np.exp(p[6]))),
+        "sigma":        np.exp(p[7]),
+        "lambda_xi":    p[8],
+        "lambda_theta": p[9],
+    }
+    s = pd.Series(vals, name="value")
+    s.index.name = "name"
+    return s
+
+params_paper = param_to_series(param)
 ####old
 rmse_tt = np.sqrt(np.nanmean((y - yfit_tt1) ** 2, axis=0)) * 1e4
 for j, lab in zip(col_idx, labels):
@@ -455,7 +641,7 @@ def constrained_params(param):
     )
     return {k: float(v) for k, v in p.items()}
 def export_sensitivity_inputs(param_hat, t, t_J, yEster_cali, d, Z, filtered_alpha,
-                              out_dir='sensitivity_inputs', OISZCMP1=None, BCE_meetings=None):
+                              out_dir='sensitivity_inputs'):
     os.makedirs(out_dir, exist_ok=True)
     dates = pd.DatetimeIndex(pd.to_datetime(np.asarray(t)), name='Date')
     N_obs = len(dates)
@@ -494,19 +680,6 @@ def export_sensitivity_inputs(param_hat, t, t_J, yEster_cali, d, Z, filtered_alp
     # jump dates
     pd.DataFrame({'Date': pd.to_datetime(np.asarray(t_J).ravel())}) \
         .to_csv(os.path.join(out_dir, 'jump_dates.csv'), index=False)
-
-    # optional: OIS over next MP and ECB meeting dates
-    if OISZCMP1 is not None:
-        if isinstance(OISZCMP1, pd.DataFrame):
-            ois = OISZCMP1[['Date', 'mid']] if 'Date' in OISZCMP1.columns \
-                else OISZCMP1[['mid']].rename_axis('Date').reset_index()
-        else:
-            ois = pd.DataFrame({'Date': OISZCMP1.index, 'mid': OISZCMP1.to_numpy()})
-        ois.to_csv(os.path.join(out_dir, 'ois_mp1.csv'), index=False)
-    if BCE_meetings is not None:
-        pd.DataFrame({'Date': pd.to_datetime(np.asarray(BCE_meetings).ravel())}) \
-            .to_csv(os.path.join(out_dir, 'ecb_meetings.csv'), index=False)
-
     print(f'Saved sensitivity inputs to {os.path.abspath(out_dir)} '
           f'({N_obs} dates, {N_mat} maturities, {filtered_alpha.shape[0]} states)')
 

@@ -2,7 +2,8 @@ import numpy as np
 from numpy.linalg.linalg import cholesky
 
 from Helper_function import Van_loan, unpack_params
-
+'''
+for debugging:
 #----- Estimated parameters -----
 kappa_xi= 1.5096
 kappa_theta = 1.3673
@@ -21,12 +22,12 @@ a = np.array([1, 0]) #fixed
 tau = 0.5
 u1 = 1
 u2 = 1
+'''
 
 # ------- UNDER P-MEASURE ------
 #alpha_i+1= b_i + M_i * alpha_i + Omega_i * Varepsilon_i
 #b_i, M_i, Omega_i are defined by the solution to the riccati equations in proposition 1
 #see notes for more details
-
 def Xbar_P_cal(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, lambda_xi, lambda_theta, theta_bar):
     X_bar_P2 =  theta_bar + (lambda_xi*rho*sigma_theta+lambda_theta*np.sqrt(1-rho**2)*sigma_theta)/kappa_theta
     X_bar_P1 = X_bar_P2 + sigma_xi*lambda_xi/kappa_xi

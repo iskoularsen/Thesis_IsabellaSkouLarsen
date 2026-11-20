@@ -79,10 +79,4 @@ def load_inputs_csv(folder='sensitivity_inputs'):
         t_y=pd.DatetimeIndex(yields.index),
         t_J=pd.DatetimeIndex(pd.read_csv(f('jump_dates.csv'), parse_dates=['Date'])['Date']),
     )
-    OISZCMP1 = BCE_meetings = None
-    if os.path.exists(f('ois_mp1.csv')):
-        ois = pd.read_csv(f('ois_mp1.csv'), parse_dates=['Date'])
-        OISZCMP1 = pd.Series(ois['mid'].to_numpy(float), index=pd.DatetimeIndex(ois['Date']))
-    if os.path.exists(f('ecb_meetings.csv')):
-        BCE_meetings = pd.DatetimeIndex(pd.read_csv(f('ecb_meetings.csv'), parse_dates=['Date'])['Date'])
-    return OISZCMP1, BCE_meetings, cal
+    return cal

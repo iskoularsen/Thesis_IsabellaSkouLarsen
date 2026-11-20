@@ -9,7 +9,7 @@ from scipy.optimize import brentq
 ##### DEFINING DAYCOUNT CONVENTIONS #########
 PAY_LAG = 1                      # business days from accrual end to payment
 DAY_BASIS = 365.0                # tau = calendar days / DAY_BASIS, used for every yield
-ON_LAG = 1                       # 1 = fixing based on transactions t-1 is unknown on t
+ON_LAG = 0                      # 1 = fixing based on transactions t-1 is unknown on t
 
 #ON, TN, 1W, 1M, 3M, 6M, 9M, 1Y, 2Y, 3Y, 4Y, 5Y, 6Y, 7Y, 8Y, 9Y, 10Y
 IN = ["ON", "1W", "1M", "3M", "6M", "9M",

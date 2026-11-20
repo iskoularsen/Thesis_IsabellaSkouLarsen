@@ -14,10 +14,10 @@ from StateSpaceModel_3F import (
 
 HORIZONS_MONTHS = {
     "1M": 1,
-   # "6M": 6,
-   # "1Y": 12,
+    "6M": 6,
+    "1Y": 12,
 }
-
+params0 = np.array([0.4083, -5.4323, 0.3059, 0.2, -5.7018, -6.1787, 10.8253, -7.5671, 0, 0])
 # calibrate the model every year on expanding data, use that last calibrated values as starting values
 def calibrate_expanding(params0, t, T, y, t_J, maxiter=500):
     dates = pd.DatetimeIndex(pd.to_datetime(t))
@@ -55,6 +55,23 @@ def calibrate_expanding(params0, t, T, y, t_J, maxiter=500):
         print(dates[end_idx].date(), "done, converged:", fit.success)
     return params_by_end, window_ends
 
+params_by_end, window_ends = calibrate_expanding(params0, t, T, y, t_J, maxiter=500)
+
+# ---------- 1) Parameter estimates: one row per calibration window ----------
+dates_idx = pd.DatetimeIndex(pd.to_datetime(t))
+
+param_rows = []
+for end_idx in window_ends:
+    p = params_by_end[end_idx]
+    row = {"window_end_idx": end_idx,
+           "window_end_date": dates_idx[end_idx].date()}
+    row.update({f"param_{i}": val for i, val in enumerate(p)})
+    param_rows.append(row)
+
+params_df = pd.DataFrame(param_rows)
+params_df.to_csv("parameter_estimates.csv", index=False)
+print("Saved parameter_estimates.csv with shape", params_df.shape)
+
 def forecast(t, T, y, t_J,params_by_end, window_ends,horizons=HORIZONS_MONTHS ):
     dates = pd.DatetimeIndex(pd.to_datetime(t))
     T = np.asarray(T, dtype="datetime64[ns]")
@@ -81,7 +98,6 @@ def forecast(t, T, y, t_J,params_by_end, window_ends,horizons=HORIZONS_MONTHS ):
             if target_idx >= len(dates):
                 continue
             # Include every observed date between origin and target so the
-            # model's time-varying transitions (including jumps) are applied.
             path_slice =  slice(dateidex, target_idx + 1)
             t_path = dates[path_slice].to_numpy(dtype="datetime64[ns]")
             T_path = T[path_slice]
@@ -90,8 +106,7 @@ def forecast(t, T, y, t_J,params_by_end, window_ends,horizons=HORIZONS_MONTHS ):
             for step in range(len(t_path) - 1):
                 state = M_path[:, :, step] @ state + b_path[:, step]
 
-            # Conditional mean yield curve at the target date.
-            y_hat = d_path[:, -1] + Z_path[:, :, -1] @ state  # loadings at the target
+            y_hat = d_path[:, -1] + Z_path[:, :, -1] @ state
 
             for j, mat in enumerate(maturities):
                 records.append({
@@ -106,24 +121,55 @@ def forecast(t, T, y, t_J,params_by_end, window_ends,horizons=HORIZONS_MONTHS ):
             .rename("RMSE_bp").reset_index())
     return forecasts, rmse
 
+maturities = ["1W", "1M", "3M", "6M", "9M",
+        "1Y", "2Y", "3Y", "4Y", "5Y", "6Y", "7Y", "8Y", "9Y", "10Y"]
 start = time.time()
-forecasts, rmse= forecast(t, T, y, t_J,params_by_end, window_ends,horizons=HORIZONS_MONTHS )
+forecasts_1Y, rmse_1Y= forecast(t, T, y, t_J,params_by_end, window_ends,horizons=HORIZONS_MONTHS )
 end = time.time()
 print((end-start)/60)
+forecasts_1Y.to_csv("forecasts_1Y.csv", index=False)
+rmse_1Y.to_csv("forecasts_rmse_1Y.csv", index=False)
 
 ########plotting#######
 
 #####plotting the RMSE across maturitires against how many days since the model has been calibrated
+#read csv file
+params_df = pd.read_csv("parameter_estimates.csv", parse_dates=["window_end_date"])
+param_cols = [c for c in params_df.columns if c.startswith("param_")]
+window_ends = params_df["window_end_idx"].astype(int).tolist()
+params_by_end = {
+    int(e): row
+    for e, row in zip(params_df["window_end_idx"],
+                      params_df[param_cols].to_numpy())
+}
+
+params_df_AFNS = pd.DataFrame(param_rows_AFNS)
+
 dates = pd.DatetimeIndex(pd.to_datetime(t))
 refit_dates = dates[window_ends]
 
-fc = forecasts[forecasts["horizon"] == "1M"].copy()
+fc = forecasts_1M[forecasts_1M["horizon"] == "1M"].copy()
 k = refit_dates.searchsorted(fc["origin"], side="right") - 1
 fc["months_since_refit"] = ((fc["origin"] - refit_dates[k]).dt.days // 30).clip(0, 11)
 
+rmse_lag = (fc.groupby(["horizon", "maturity", "months_since_refit"])["error"]
+            .agg(RMSE_bp=lambda e: np.sqrt(np.mean(e**2)) * 1e4, N="size")
+            .reset_index())
+scale = fc.groupby(["horizon", "maturity"])["error"].transform(lambda e: np.sqrt(np.mean(e**2)))
+fc["error_norm"] = fc["error"] / scale
+
+rel_rmse = (fc.groupby(["horizon", "months_since_refit"])["error_norm"]
+            .apply(lambda e: np.sqrt(np.mean(e**2)))
+            .rename("relative_RMSE").reset_index())
+
+#we can also to a regression to test weather the slope is insignificant
+import statsmodels.formula.api as smf
+
+
+
 import matplotlib.pyplot as plt
-fig, axes = plt.subplots(1, 3, figsize=(12, 3.5), sharey=True)
-for ax, m in zip(axes, ["1W", "3M", "1Y"]):
+fig, axes = plt.subplots(3, 3, figsize=(12, 3.5), sharey=True)
+for ax, m in zip(axes, ["1W", "3M", "6M", "1Y", "2Y", "6Y", "10Y"]):
     s = fc[fc["maturity"] == m].groupby("months_since_refit")["error"]
     ax.plot(s.apply(lambda e: np.sqrt(np.mean(e**2)) * 1e4), marker="o")
     ax.set_title(m)
@@ -144,6 +190,203 @@ for ax, m in zip(axes, ["1W", "3M", "1Y"]):
 plt.tight_layout()
 plt.show()
 
+########## for the AFNS ############
+N_PARAMS_AFNS = {"independent": 11, "correlated": 20}
+p0_ind = np.array([-0.515001, -2.505926, -1.554003, 0.209450, 0.0710, -0.0282,
+                   -0.0093, -5.278515, -4.509860, -3.634391, -7.600902])
+def calibrate_expanding_AFNS(params0, t, T, y, t_J, maxiter=500, Modeltype = 'independent'):
+    dates = pd.DatetimeIndex(pd.to_datetime(t))
+    T = np.asarray(T, dtype="datetime64[ns]")
+    y = np.asarray(y, dtype=float)
+    t_J = np.asarray(pd.to_datetime(t_J), dtype="datetime64[ns]")
+    params0 = np.asarray(params0, dtype=float).copy()
+
+    #defining the windowindex i.e what data do calibrate on
+    first_origin = dates.searchsorted(dates[0] + pd.DateOffset(years=5))
+    # Window ends: first_origin, +1y, +2y, ... (first trading day on/after each date)
+    window_ends = []
+    k = 0
+    while True:
+        end_date = dates[first_origin] + pd.DateOffset(years=k)
+        end_idx = dates.searchsorted(end_date)
+        if end_idx >= len(dates):  # past the end of the sample
+            break
+        window_ends.append(end_idx)
+        k += 1
+
+    # Calibrate on data from the start up to and including each window end
+    params_by_end = {}
+    for end_idx in window_ends:
+        train = slice(0, end_idx + 1)
+        start = time.time()
+        objective = lambda p: negloglik_AFNS(p, y[train], dates[train].to_numpy("datetime64[ns]"),
+                                             T[train], Modeltype)
+        fit = minimize(objective, x0=params0, method="L-BFGS-B",
+                           options={"maxiter": maxiter})
+        end = time.time()
+        print( (end-start)/60)
+        params0 = fit.x  # warm start for the next window
+        params_by_end[end_idx] = params0.copy()
+        print(dates[end_idx].date(), "done, converged:", fit.success)
+    return params_by_end, window_ends
+
+params_by_end_AFNS, window_ends_AFNS  = calibrate_expanding_AFNS(p0_ind, t, T, y, t_J, maxiter=500, Modeltype = 'independent')
+dates_idx = pd.DatetimeIndex(pd.to_datetime(t))
+param_rows_AFNS = []
+for end_idx in window_ends:
+    p = params_by_end_AFNS[end_idx]
+    row = {"window_end_idx": end_idx,
+           "window_end_date": dates_idx[end_idx].date()}
+    row.update({f"param_{i}": val for i, val in enumerate(p)})
+    param_rows_AFNS.append(row)
+
+params_df_AFNS = pd.DataFrame(param_rows_AFNS)
+params_df_AFNS.to_csv("parameter_estimates_AFNS.csv", index=False)
+print("Saved parameter_estimates.csv with shape", params_df_AFNS.shape)
+
+#read csv file
+params_df_AFNS = pd.read_csv("parameter_estimates_AFNS.csv", parse_dates=["window_end_date"])
+param_cols = [c for c in params_df_AFNS.columns if c.startswith("param_")]
+window_ends_AFNS = params_df_AFNS["window_end_idx"].astype(int).tolist()
+params_by_end_AFNS = {
+    int(e): row
+    for e, row in zip(params_df_AFNS["window_end_idx"],
+                      params_df_AFNS[param_cols].to_numpy())
+}
+
+def forecast_AFNS(t, T, y, t_J,params_by_end, window_ends,horizons=HORIZONS_MONTHS , Modeltype="independent"):
+    dates = pd.DatetimeIndex(pd.to_datetime(t))
+    T = np.asarray(T, dtype="datetime64[ns]")
+    y = np.asarray(y, dtype=float)
+    t_J = np.asarray(pd.to_datetime(t_J), dtype="datetime64[ns]")
+    records = []
+    start_index = window_ends[0]
+
+    for dateidex in range(start_index, len(dates)):
+        #expanding window
+        train_slice = slice(0, dateidex + 1)
+        t_train = dates[train_slice].to_numpy(dtype="datetime64[ns]")
+        T_train = T[train_slice]
+        y_train = y[train_slice]
+
+        k = bisect_right(window_ends, dateidex) - 1  # last window end <= dateidex
+        params = params_by_end[window_ends[k]]
+        a_int, Sigma_int, A, B, H, b, M , Omega = StateSpacemodel_AFNS(params, t_train, T_train, Modeltype)
+        _, filtered_alpha, *_ = kalman_filter_loglik(y_train, A, B, H, b, M, Omega, a_int, Sigma_int)
+
+        for horizon, months in horizons.items():
+            target_date = dates[dateidex] + pd.DateOffset(months=months)
+            target_idx = dates.searchsorted(target_date, side="left")
+            if target_idx >= len(dates):
+                continue
+            # Include every observed date between origin and target so the
+            path_slice =  slice(dateidex, target_idx + 1)
+            t_path = dates[path_slice].to_numpy(dtype="datetime64[ns]")
+            T_path = T[path_slice]
+            _, _, d_path, Z_path, _, b_path, M_path, _ =  StateSpacemodel_AFNS(params, t_path, T_path, Modeltype)
+            state = filtered_alpha[:, -1].copy()
+            for step in range(len(t_path) - 1):
+                state = M_path[:, :, step] @ state + b_path[:, step]
+
+            y_hat = d_path[:, -1] + Z_path[:, :, -1] @ state
+
+            for j, mat in enumerate(maturities):
+                records.append({
+                    "origin": dates[dateidex], "target_date": dates[target_idx],
+                    "horizon": horizon, "maturity": mat,
+                    "forecast": y_hat[j], "actual": y[target_idx, j],
+                    "error": y_hat[j] - y[target_idx, j],
+                })
+    forecasts = pd.DataFrame(records)
+    rmse = (forecasts.groupby(["horizon", "maturity"], sort=False)["error"]
+            .apply(lambda e: np.sqrt(np.mean(e ** 2)) * 1e4)
+            .rename("RMSE_bp").reset_index())
+    return forecasts, rmse
+
+maturities = ["1W", "1M", "3M", "6M", "9M",
+        "1Y", "2Y", "3Y", "4Y", "5Y", "6Y", "7Y", "8Y", "9Y", "10Y"]
+HORIZONS_MONTHS = { #"1M": 1,#
+    # "6M": 6 #,
+    "1Y": 12,
+}
+start = time.time()
+forecasts_1Y_AFNS, rmse_1Y_AFNS= forecast_AFNS(t, T, y, t_J,params_by_end_AFNS, window_ends_AFNS,horizons=HORIZONS_MONTHS,Modeltype="independent" )
+end = time.time()
+print((end-start)/60)
+forecasts_1Y_AFNS.to_csv("forecasts_1Y_AFNS.csv", index=False)
+rmse_1Y_AFNS.to_csv("forecasts_rmse_1Y_AFNS.csv", index=False)
+
+
+########### SEPERATING THE FORECAST, W AND WO JUMPS ########
+#------ raw data, begining of the maintaince period
+raw_ECB_meetings = pd.read_excel("data.xlsx", sheet_name="ECB_scheduel")
+ECB_meeting = raw_ECB_meetings.iloc[:,0]
+MP_period_dates = raw_ECB_meetings.iloc[:,1]
+
+# --- Clean and sort the maintenance-period start dates ---
+mp_starts = (pd.to_datetime(MP_period_dates, errors="coerce")
+               .dropna()
+               .drop_duplicates()
+               .sort_values()
+               .to_numpy(dtype="datetime64[ns]"))
+
+# --- Count MP starts in the window (origin, target_date] ---
+def add_mp_flag(forecasts, mp_starts):
+    df = forecasts.copy()
+    origin = df["origin"].to_numpy(dtype="datetime64[ns]")
+    target = df["target_date"].to_numpy(dtype="datetime64[ns]")
+
+    # number of MP starts <= date, so the difference = starts in (origin, target]
+    n_before_target = np.searchsorted(mp_starts, target, side="right")
+    n_before_origin = np.searchsorted(mp_starts, origin, side="right")
+
+    df["n_new_MP"] = n_before_target - n_before_origin
+    df["new_MP_in_window"] = df["n_new_MP"] > 0
+    # first MP start inside the window (NaT if none) – handy for checks
+    idx = n_before_origin
+    first = np.full(len(df), np.datetime64("NaT"), dtype="datetime64[ns]")
+    mask = df["new_MP_in_window"].to_numpy()
+    first[mask] = mp_starts[idx[mask]]
+    df["first_new_MP"] = first
+    return df
+
+# --- import forecast ---
+forecasts_1M = pd.read_csv("forecasts_1M.csv", parse_dates=["origin", "target_date"])
+forecasts_1M_flaged = add_mp_flag(forecasts_1M, mp_starts)
+
+# group by
+rmse_mp = (forecasts_1M_flaged
+           .groupby(["horizon", "maturity", "new_MP_in_window"], sort=False)["error"]
+           .agg(RMSE_bp=lambda e: np.sqrt(np.mean(e**2)) * 1e4,
+                N="size")
+           .reset_index())
+
+# --- benchmark ----
+forecasts_1M_AFNS = pd.read_csv("forecasts_1M_AFNS.csv", parse_dates=["origin", "target_date"])
+forecasts_1M_AFNS_flaged = add_mp_flag(forecasts_1M_AFNS, mp_starts)
+
+# group by
+rmse_mp_AFNS = (forecasts_1M_AFNS_flaged
+           .groupby(["horizon", "maturity", "new_MP_in_window"], sort=False)["error"]
+           .agg(RMSE_bp=lambda e: np.sqrt(np.mean(e**2)) * 1e4,
+                N="size")
+           .reset_index())
+
+
+
+########### TIME SINCE CALBRATIO ########
+dates = pd.DatetimeIndex(pd.to_datetime(t))
+cal_dates = dates[window_ends].to_numpy(dtype="datetime64[ns]")   # sorted
+
+origin = forecasts_1M["origin"].to_numpy(dtype="datetime64[ns]")
+k = np.searchsorted(cal_dates, origin, side="right") - 1          # same rule as bisect_right
+
+forecasts_1M["cal_window"] = k
+forecasts_1M["cal_date"] = cal_dates[k]
+forecasts_1M["days_since_cal"] = (forecasts_1M["origin"] - forecasts_1M["cal_date"]).dt.days
+forecasts_1M["months_since_cal"] = forecasts_1M["days_since_cal"] // 30   # 0..12 buckets
+
+######## OLD ###########
 
 def _fit_and_forecast(params0,t_train,T_train,y_train,t_path,T_path,t_J, maxiter=500):
     objective = lambda p: neg_loglik(p, t_train, T_train, t_J, y_train)

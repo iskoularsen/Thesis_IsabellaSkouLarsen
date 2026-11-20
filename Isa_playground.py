@@ -300,7 +300,7 @@ Delta_OISMP = pd.DataFrame({
     "M1":   (OISMP["mid"].shift(-1) - OISMP["mid"]) * 100,   # f_{t+1} - f_t
 }).dropna(subset=["M1"]).reset_index(drop=True)
 
-# dates to exclude: each maintenance period start minus 2 business days
+#dates to exclude: each maintenance period start minus 2 business days
 exclude_dates_ECB = pd.Series(
     pd.DatetimeIndex(np.concatenate([
         pd.date_range(m - pd.Timedelta(days=1), m + pd.Timedelta(days=6), freq="D").values

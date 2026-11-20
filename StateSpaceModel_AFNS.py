@@ -161,6 +161,24 @@ def show_progress(x):
     iteration[0] += 1
     print(f"iteration {iteration[0]}: -loglik = {negloglik_AFNS(x, y, t, T, "independent"):.4f}")
 
+#####################################################
+#################### CALIBRATION ###################
+#####################################################
+T = matZC_Estr_cali_np
+t = t_y_np
+y = yEster_cali.to_numpy()
+
+#independent
+start = time.time()
+result_AFNS_whole_ind = minimize( negloglik_AFNS, p0_ind, args=(y, t, T, "independent"), method='L-BFGS-B', options={'maxiter': 500})
+end = time.time()
+param_AFNS_whole_ind = result_AFNS_whole_ind.x
+
+#correlated
+start = time.time()
+result_AFNS_whole_corr = minimize( negloglik_AFNS, p0_corr, args=(y, t, T, "correlated"), method='L-BFGS-B', options={'maxiter': 500})
+end = time.time()
+param_AFNS_whole_corr = result_AFNS_whole_corr.x
 
 #####################################################
 ################## IN-OUT OF SAMPLE #################
@@ -173,25 +191,52 @@ t_period_IO = t[0:index_IO]
 y_period_IO = y[0:index_IO,]
 
 start = time.time()
-result_IO_AFNS = minimize( negloglik_AFNS, p0_ind, args=(y_period_IO, t_period_IO, T_period_IO, "independent"), method='L-BFGS-B', callback=show_progress, options={'maxiter': 500})
+result_IO_AFNS = minimize( negloglik_AFNS, param_IO_AFNS, args=(y_period_IO, t_period_IO, T_period_IO, "independent"), method='L-BFGS-B', options={'maxiter': 500})
 end = time.time()
 print(f"time: {(end - start) / 60:.1f} min")
 print(result_IO_AFNS.message)
 print("estimated param:", result_IO_AFNS.x)
 param_IO_AFNS = result_IO_AFNS.x
-param_IO_AFNS = np.array([-6.43985792e-01, -2.79335978e+00, -2.44896198e+00, -1.96177795e+00,
+param_IO_AFNS= np.array([-6.48446388e-01, -2.79514462e+00, -2.45093924e+00, -1.96080998e+00,
+        2.86515866e-02, -3.25677788e-03, -1.57677930e-02, -5.83519512e+00,
+       -5.42994586e+00, -4.17755656e+00, -7.23506462e+00])
+param_IO_AFNS_old = np.array([-6.43985792e-01, -2.79335978e+00, -2.44896198e+00, -1.96177795e+00,
         2.85152381e-02, -3.34182444e-03, -1.53227717e-02, -5.84544992e+00,
        -5.45815796e+00, -4.18409838e+00, -7.22723676e+00])
 #not using this we fit the whole period
 a_int, P_int, A, B, H_chol, b, M, Omega = StateSpacemodel_AFNS(param_IO_AFNS, t, T, "independent")
 loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y, A, B, H_chol, b, M, Omega, a_int, P_int)
 N_obs, N_mat = y.shape
-yfit_IO = np.full((N_obs, N_mat), np.nan)
+yfit_IO_AFNS = np.full((N_obs, N_mat), np.nan)
 for i in range(N_obs):
-    yfit_IO[i, :] = A[:, i] + B[:, :, i] @ filtered_alpha[:, i]
-rmse_IN_AFNS = np.sqrt(np.nanmean((y[0:index_IO,] - yfit_IO[0:index_IO,]) ** 2, axis=0)) * 1e4
-rmse_OU_AFNS = np.sqrt(np.nanmean((y[index_IO:,] - yfit_IO[index_IO:,]) ** 2, axis=0)) * 1e4
-rmse_IO_AFNS = np.sqrt(np.nanmean((y - yfit_IO) ** 2, axis=1)) * 1e4
+    yfit_IO_AFNS[i, :] = A[:, i] + B[:, :, i] @ filtered_alpha[:, i]
+rmse_IN_AFNS = np.sqrt(np.nanmean((y[0:index_IO,] - yfit_IO_AFNS[0:index_IO,]) ** 2, axis=0)) * 1e4
+rmse_OU_AFNS = np.sqrt(np.nanmean((y[index_IO:,] - yfit_IO_AFNS[index_IO:,]) ** 2, axis=0)) * 1e4
+rmse_IO_AFNS = np.sqrt(np.nanmean((y - yfit_IO_AFNS) ** 2, axis=1)) * 1e4
+
+########## PERIOD 1 ANALYSIS ###########
+dates = pd.DatetimeIndex(pd.to_datetime(t))
+index1 = dates.searchsorted("2020-10-03")
+T_period1 = T[0:index1,]
+t_period1 = t[0:index1]
+y_period1 = y[0:index1,]
+start = time.time()
+result_IO_AFNS_p1 = minimize( negloglik_AFNS, p0_ind, args=(y_period1, t_period1, T_period1, "independent"), method='L-BFGS-B', options={'maxiter': 500})
+end = time.time()
+param_IO_AFNS_p1 = result_IO_AFNS_p1.x
+param_IO_AFNS_p1 = np.array([-0.86678197, -3.20193596, -2.48403875, -1.20156467,  0.02075529,
+       -0.01070146, -0.01829144, -5.66271818, -5.38420331, -4.15437525,
+       -7.51905435])
+a_int, P_int, A, B, H_chol, b, M, Omega = StateSpacemodel_AFNS(param_IO_AFNS_p1, t, T, "independent")
+loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y, A, B, H_chol, b, M, Omega, a_int, P_int)
+N_obs, N_mat = y.shape
+yfit_IO_AFNS_p1 = np.full((N_obs, N_mat), np.nan)
+for i in range(N_obs):
+    yfit_IO_AFNS_p1[i, :] = A[:, i] + B[:, :, i] @ filtered_alpha[:, i]
+rmse_IN_AFNS_p1 = np.sqrt(np.nanmean((y[0:index1,] - yfit_IO_AFNS_p1[0:index1,]) ** 2, axis=0)) * 1e4
+rmse_OU_AFNS_p1 = np.sqrt(np.nanmean((y[index1:,] - yfit_IO_AFNS_p1[index1:,]) ** 2, axis=0)) * 1e4
+rmse_IO_AFNS_p1 = np.sqrt(np.nanmean((y - yfit_IO_AFNS_p1) ** 2, axis=1)) * 1e4
+
 
 
 #---------------- L-BFGS-B method----------------------

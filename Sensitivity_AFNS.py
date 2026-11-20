@@ -58,7 +58,6 @@ def sensitivity_fun_AFNS(Large_moves, h_shift, t, t_J, ESTRZY, params_NS, B, fil
         R_h_AFNS[:, i] = dy_obs[i,:] - E_dy_df_AFNS[:, i]
     return dict(dates=surprises_dates, delta_f_bp=delta_f, Beta_DJTA=Beta_AFNS,
                 E_dy=E_dy_AFNS, E_dy_df=E_dy_df_AFNS, dy_obs=dy_obs.T, R_h=R_h_AFNS, X_P_hat=thetaP_NS)
-
 out = sensitivity_fun_AFNS(Large_moves_roll_ecb, h_shift, t, t_J, ESTRZY, param_hat_NS, B, filtered_alpha, "correlated")
 
 # -------------------
