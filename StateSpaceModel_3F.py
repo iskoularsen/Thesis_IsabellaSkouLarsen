@@ -253,7 +253,7 @@ print(tab)
 ##############
 
 #now we have the callibrated estimates, now we want to plot the term structures:
-a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_hat_whole, t, T, t_J)
+a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_hat_whole_old, t, T, t_J)
 loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int,P_int)
 
 export_sensitivity_inputs( param_hat_whole, t, t_J, y, d, Z, filtered_alpha,
@@ -270,6 +270,14 @@ rmse_whole = np.sqrt(np.nanmean((y - yfit_tt) ** 2, axis=0)) * 1e4
 #--One-step-ahead fit: y_hat_{t|t-1} = d_t + Z_t a_{t|t-1}  (info up to t-1)--
 #innovations are v_t = y_t - d_t - Z_t a_{t|t-1}, so the prediction is y_t - v_t
 yfit_tt1 = y - innovations.T
+err_tt1 = y - yfit_tt1
+rmse_1step_all = np.sqrt(np.nanmean(err_tt1 ** 2)) * 1e4
+
+v = innovations.T                                   # (N_obs, N_mat), assuming innovations is (N_mat, N_obs)
+assert v.shape == y.shape
+burn = 1
+rmse_tt1_3F = np.sqrt(np.nanmean(v[burn:] ** 2, axis=0)) * 1e4
+
 
 ########## exploratory ########
 # forecast subperiod analysis
@@ -373,9 +381,9 @@ import seaborn as sns
 sns.set_style("whitegrid")
 colors = sns.color_palette()
 dates = pd.to_datetime(t.ravel())
-col_idx = [0, 16]      # ON, 10Y
-labels = ["ON", "10Y"]
-fig, axes = plt.subplots(2, 1, figsize=(14, 5), sharex=True)
+col_idx = [15, 16]      # ON, 10Y
+labels = ["9Y", "10Y"]
+fig, axes = plt.subplots(2, 1, figsize=(14, 7), sharex=True)
 for ax, j, lab in zip(axes, col_idx, labels):
     ax.plot(dates[:], y[:, j], color=colors[3], linewidth=1, label=r"$y_t$")
     ax.plot(dates[:], yfit_tt[:, j], color=colors[0], linewidth=1, label=r"$\hat{y}_{t|t}$")
@@ -501,7 +509,10 @@ axes[1].legend(loc="upper right", fontsize=11, frameon=False)
 fig.subplots_adjust(wspace=0.05)
 plt.show()
 
+
+#################################
 ####### event day analysis ######
+#################################
 def event_rmse(err, meeting_dates, k_min=-5, k_max=10):
     """RMSE of residuals in event time around ECB meetings (bp)."""
     err = err.sort_index()
