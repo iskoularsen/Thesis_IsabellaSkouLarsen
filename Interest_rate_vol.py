@@ -92,7 +92,7 @@ y_sim, alpha_true = simulate_yields_P(param_whole, t, T, t_J, seed=1)
 y = y_sim.to_numpy()
 
 #finding the distribution
-N = 1000
+N = 10000
 qs = [0.90, 0.95, 0.99]
 sim_q = []
 for k in range(N):
@@ -200,7 +200,7 @@ q_emp_AFNS   = (emp_AFNS - emp_AFNS.median()).abs().quantile([0.90, 0.95, 0.99])
 ############# TRYING A DIFFERNT HORIZON #############
 #####################################################
 #3F model
-a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_hat_whole_old, t, T, t_J)
+a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_hat_whole, t, T, t_J)
 y = yEster_cali.to_numpy()
 loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(
     y, d, Z, Sigma, b, M, Omega, a_int, P_int)
@@ -275,7 +275,7 @@ sd_AFNS_10d_ON = np.sqrt(v_AFNS_10d_ON_mean)
 fig, ax = plt.subplots(figsize=(14, 4))
 ax.plot(origins, sd_dy_10d_ON*10000,  lw=1.5, label="Historical")
 ax.plot(origins,  sd_3F_10d_ON*10000, lw=1.5, ls="--", label="3F model")
-ax.plot(origins,  sd_AFNS_10d_ON*10000, lw=1.5, ls="--", label="AFNS model")
+#ax.plot(origins,  sd_AFNS_10d_ON*10000, lw=1.5, ls="--", label="AFNS model")
 ax.set_ylabel("ON: sd of 10-day change (bp)")
 ax.legend(frameon=False); plt.tight_layout(); plt.show()
 
@@ -296,7 +296,7 @@ sd_AFNS_10d_10Y = np.sqrt(v_AFNS_10d_10Y_mean)
 fig, ax = plt.subplots(figsize=(14, 4))
 ax.plot(origins, sd_dy_10d_10Y*10000,  lw=1.5, label="Historical")
 ax.plot(origins,  sd_3F_10d_10Y*10000, lw=1.5, ls="--", label="3F model")
-ax.plot(origins,  sd_AFNS_10d_10Y*10000, lw=1.5, ls="--", label="AFNS model")
+#ax.plot(origins,  sd_AFNS_10d_10Y*10000, lw=1.5, ls="--", label="AFNS model")
 ax.set_ylabel("ON: sd of 10-day change (bp)")
 ax.legend(frameon=False); plt.tight_layout(); plt.show()
 

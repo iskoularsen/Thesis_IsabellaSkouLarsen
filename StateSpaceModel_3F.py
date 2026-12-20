@@ -119,7 +119,8 @@ def StateSpaceModel_3f(param, t, T, t_J):
 
     #initial distributions
     Xbar_P = Xbar_P_cal(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta, lambda_xi, lambda_theta, theta_bar)
-    a_int = np.append(Xbar_P, 0)
+    #a_int = np.append(Xbar_P, 0)
+    a_int = np.append(Xbar_P, 0.035)
     S = stationary_cov_2f(kappa_xi, kappa_theta, rho, sigma_xi, sigma_theta)
     P_int = np.zeros((3, 3))
     P_int[:2, :2] = S
@@ -200,7 +201,7 @@ def show_progress(x):
 #####################################################
 
 start = time.time()
-result= minimize(neg_loglik,params_by_end[last], args=(t, T, t_J, y), method='L-BFGS-B', callback=show_progress, options={'maxiter': 500})
+result= minimize(neg_loglik,param_hat_whole, args=(t, T, t_J, y), method='L-BFGS-B', options={'maxiter': 500})
 end = time.time()
 
 print(f"time: {(end - start) / 60:.1f} min")
@@ -253,7 +254,7 @@ print(tab)
 ##############
 
 #now we have the callibrated estimates, now we want to plot the term structures:
-a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_hat_whole_old, t, T, t_J)
+a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_3f(param_hat_whole, t, T, t_J)
 loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y, d, Z, Sigma, b, M, Omega, a_int,P_int)
 
 export_sensitivity_inputs( param_hat_whole, t, t_J, y, d, Z, filtered_alpha,
@@ -271,7 +272,7 @@ rmse_whole = np.sqrt(np.nanmean((y - yfit_tt) ** 2, axis=0)) * 1e4
 #innovations are v_t = y_t - d_t - Z_t a_{t|t-1}, so the prediction is y_t - v_t
 yfit_tt1 = y - innovations.T
 err_tt1 = y - yfit_tt1
-rmse_1step_all = np.sqrt(np.nanmean(err_tt1 ** 2)) * 1e4
+rmse_1step_all = np.sqrt(np.nanmean(innovations.T ** 2)) * 1e4
 
 v = innovations.T                                   # (N_obs, N_mat), assuming innovations is (N_mat, N_obs)
 assert v.shape == y.shape
@@ -366,6 +367,12 @@ yfit_period2 = np.full((N_obs, N_mat), np.nan)
 for i in range(N_obs):
     yfit_period2[i, :] = d_2[:, i] + Z_2[:, :, i] @ filtered_alpha_2[:, i]
 rmse_period2 = np.sqrt(np.nanmean((y_period2 - yfit_period2) ** 2, axis=0)) * 1e4
+
+#one step ahread rmse
+v = innovations_2.T
+burn = 1
+rmse_tt1_3F_period2 = np.sqrt(np.nanmean(v[burn:] ** 2, axis=0)) * 1e4
+
 
 ####### Columns of y for the target maturities #######
 col_idx = [8, 9, 10, 11]   # 1M, 1Y, 3Y, 10Y in the order of ESTRZY
@@ -475,7 +482,7 @@ import matplotlib.dates as mdates
 sns.set_style("whitegrid")
 colors = sns.color_palette()
 dates = pd.to_datetime(t.ravel())
-pal = sns.color_palette("Paired")                   # dark red
+pal = sns.color_palette("Paired")
 c_ind = pal[2]
 
 fig, ax = plt.subplots(figsize=(14, 2.5))

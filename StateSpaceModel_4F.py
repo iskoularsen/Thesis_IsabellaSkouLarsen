@@ -226,8 +226,8 @@ param_4F_fix = np.array([-0.83831685, -6.17387764,  0.26117469,  0.47162345, -5.
 import numdifftools as nd
 N3 = N_PARAM_3F
 args = (t, T, t_J, y, regime)
-p_hat = param_4F_fix.copy()                          # 12 raw parameters (kappa_s not included)
-free = [i for i in range(len(p_hat)) if i != 6]      # leave out rho (index 6), as in 3F
+p_hat = param_4F_fix.copy()
+free = [i for i in range(len(p_hat)) if i != 6]
 
 def to_natural_4F(p):
     return np.concatenate([to_natural(p[:N3]), np.exp(p[N3:])])
@@ -276,9 +276,9 @@ for i in range(N_obs):
     yfit_tt[i, :] = d[:, i] + Z[:, :, i] @ filtered_alpha[:, i]
 #RMSE
 rmse_whole_4F_fix = np.sqrt(np.nanmean((y - yfit_tt) ** 2, axis=0)) * 1e4
-v = innovations.T                                   # (N_obs, N_mat), assuming innovations is (N_mat, N_obs)
+v = innovations.T
 assert v.shape == y.shape
-burn = 1                                            # drop the first obs: its prediction uses only the prior
+burn = 1
 rmse_tt1_4F = np.sqrt(np.nanmean(v[burn:] ** 2, axis=0)) * 1e4
 
 residual_1y = y[:,7]-yfit_tt[:,7]
@@ -299,9 +299,32 @@ plt.tight_layout()
 plt.show()
 
 
+# filtered s agains the "emperical s"
+s_4F = filtered_alpha[3, :]*10000
+r_4F =filtered_alpha[2, :]
+sns.set_style("whitegrid")
+colors = sns.color_palette()
+dates = pd.to_datetime(t.ravel())
+
+fig, ax = plt.subplots(figsize=(14, 3))
+ax.plot(Policy_rates.index, -100*Policy_rates["diff"], label="ESTR - Policy rate", color=colors[3], linewidth=1.2)
+ax.plot(dates, filtered_alpha[3, :]*10000, color=colors[0], linewidth=1,  label=r"$s_t$")
+ax.axhline(0, color="grey", linewidth=0.8, linestyle="--")
+ax.set_xlabel("")
+ax.xaxis.set_major_locator(mdates.YearLocator(2))
+ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y"))
+ax.grid(alpha=0.3)
+ax.legend(frameon=False, loc="upper right")
+ax.spines[["top", "right"]].set_visible(False)
+plt.tight_layout()
+plt.show()
+
+
+
 ############ only period 2 #############
 dates = pd.DatetimeIndex(pd.to_datetime(t))
 index1 = dates.searchsorted("2020-10-03")
+t_period2 = t[index1:]
 regime_2  = np.zeros(len(t_period2), dtype=int)
 
 #from 3F model
@@ -320,6 +343,9 @@ res_fix_period2 = minimize(neg_loglik_4F_fixk, p1, args=(t_period2, T_period2, t
 end = time.time()
 print((end-start)/60)
 param_fix_period2 = res_fix_period2.x
+param_fix_period2 = np.array([ 3.20869030e-01, -5.60199144e+00,  2.95913767e-01,  2.05841494e-01,
+       -5.88221544e+00, -6.74838452e+00,  1.08253875e+01, -7.94745330e+00,
+        1.05043866e-01, -6.58848069e-03, -5.07054760e+00])
 a_int, P_int, d, Z, Sigma, b, M, Omega = StateSpaceModel_4f(np.insert(param_fix_period2, N_PARAM_3F, kappa_fix), t_period2, T_period2, t_J, regime_2, n3=N_PARAM_3F)
 loglik, filtered_alpha, filtered_P, innovations, innov_cov = kalman_filter_loglik(y_period2, d, Z, Sigma, b, M, Omega, a_int,P_int)
 N_obs, N_mat = y_period2.shape
@@ -328,6 +354,9 @@ for i in range(N_obs):
     yfit_tt_period2[i, :] = d[:, i] + Z[:, :, i] @ filtered_alpha[:, i]
 #RMSE
 rmse_whole_4F_fix_period2 = np.sqrt(np.nanmean((y_period2 - yfit_tt_period2) ** 2, axis=0)) * 1e4
+v = innovations.T
+burn = 1
+rmse_tt1_4F_period2 = np.sqrt(np.nanmean(v[burn:] ** 2, axis=0)) * 1e4
 
 
 

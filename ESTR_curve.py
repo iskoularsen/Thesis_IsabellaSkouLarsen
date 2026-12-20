@@ -131,7 +131,7 @@ def build_curve(t, quotes):
         x_prev, l_prev = knot_days[-1], knot_lnP[-1]  # last known knot
         x_knot = (payment_dates[-1] - t).days  # new knot: last payment date
 
-        if len(accrual_dates) == 2: #accrual dates hold the start and end of the swap
+        if len(accrual_dates) == 2:
 
             # 2. single period: ln P(S) - ln P(T) = ln(1 + K alpha), closed form for f
             x_S = (accrual_dates[0] - t).days
