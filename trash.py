@@ -94,15 +94,3 @@ def V_Obj_2f(tau, kappa_theta, kappa_xi, rho, sigma_xi, sigma_theta):
     return np.array([[V00, V10],
                       [V01, V11]])
 
-
-if __name__ == "__main__":
-    # quick sanity check against Table 1 values (whole-sample estimates)
-    A = A_Obj_2f(tau=1/250, kappa_theta=1.3578, kappa_xi=1.5042,
-                 lamda_xi=0.00023246, lamda_theta=-0.00016896, rho=-0.89996,
-                 sigma_xi=0.0043731, sigma_theta=0.0033399, theta_bar=0.00020136)
-    B = B_Obj_2f(tau=1/250, kappa_theta=1.3578, kappa_xi=1.5042)
-    V = V_Obj_2f(tau=1/250, kappa_theta=1.3578, kappa_xi=1.5042,
-                 rho=-0.89996, sigma_xi=0.0043731, sigma_theta=0.0033399)
-    print("A (mu) =", A)
-    print("B (Lambda') =\n", B)
-    print("V (Q) =\n", V)

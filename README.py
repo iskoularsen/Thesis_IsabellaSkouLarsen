@@ -1,5 +1,5 @@
 '''
-This is guide to reading the project, cuz there are a lot of code in it
+This is guide to reading this project, cuz there is a lot of code in it
 
 Calibration.py: Imports and cleans data used for calibration
 ESTR_curve.py: builds the implied zero yield curve from OIS swaps. it saves the curve to the project, which is loaded
